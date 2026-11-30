@@ -1241,7 +1241,7 @@ APU_DECLARE_LDAP(apr_status_t) apr_ldap_poll(apr_pool_t *pool,
  */ 
 typedef apr_status_t (*apr_ldap_bind_cb)(apr_ldap_t *ldap, apr_status_t status,
                                          const char *matcheddn,
-                                         apr_ldap_control_t **serverctrls,
+                                         apr_hash_t *serverctrls,
                                          void *ctx, apu_err_t *err);
 
 
@@ -1360,7 +1360,7 @@ APU_DECLARE_LDAP(apr_status_t) apr_ldap_bind(apr_pool_t *pool, apr_ldap_t *ldap,
  */
 typedef apr_status_t (*apr_ldap_compare_cb)(apr_ldap_t *ldap, apr_status_t status,
                                             const char *matcheddn,
-                                            apr_ldap_control_t **serverctrls,
+                                            apr_hash_t *serverctrls,
                                             void *ctx, apu_err_t *err);
 
 
@@ -1553,8 +1553,8 @@ typedef apr_status_t (*apr_ldap_search_entry_cb)(apr_ldap_t *ldap, const char *d
  * @param filter The search filter string.
  * @param attrs NULL terminated array of attributes to return.
  * @param attrsonly If on, attributes will be returned without values.
- * @param serverctrls NULL terminated array of server controls.
- * @param clientctrls NULL terminated array of client controls.
+ * @param serverctrls Array of server controls.
+ * @param clientctrls Array of client controls.
  * @param timeout The timeout to use for writes.
  * @param sizelimit The maximum number of entries to return in the search.
  * @param search_result_cb The search result callback function. When the search
@@ -1633,7 +1633,7 @@ typedef struct apr_ldap_pair_t {
  */
 typedef apr_status_t (*apr_ldap_add_cb)(apr_ldap_t *ldap, apr_status_t status,
                                         const char *matcheddn,
-                                        apr_ldap_control_t **serverctrls,
+                                        apr_hash_t *serverctrls,
                                         void *ctx, apu_err_t *err);
 
 
@@ -1749,7 +1749,7 @@ typedef struct apr_ldap_modify_t {
  */
 typedef apr_status_t (*apr_ldap_modify_cb)(apr_ldap_t *ldap, apr_status_t status,
                                            const char *matcheddn,
-                                           apr_ldap_control_t **serverctrls,
+                                           apr_hash_t *serverctrls,
                                            void *ctx, apu_err_t *err);
 
 
@@ -1780,8 +1780,8 @@ typedef apr_status_t (*apr_ldap_modify_cb)(apr_ldap_t *ldap, apr_status_t status
  * @param ldap The ldap handle
  * @param dn The distinguished named of the object to modify.
  * @param mods Array of apr_ldap_modify_t operations.
- * @param serverctrls NULL terminated array of server controls.
- * @param clientctrls NULL terminated array of client controls.
+ * @param serverctrls Array of server controls.
+ * @param clientctrls Array of client controls.
  * @param timeout The timeout to use for writes.
  * @param modify_cb The modify result callback function. When the modify process has
  * completed the success or failure of the modification is returned here. The callback
@@ -1845,7 +1845,7 @@ typedef enum {
  */
 typedef apr_status_t (*apr_ldap_rename_cb)(apr_ldap_t *ldap, apr_status_t status,
                                            const char *matcheddn,
-                                           apr_ldap_control_t **serverctrls,
+                                           apr_hash_t *serverctrls,
                                            void *ctx, apu_err_t *err);
 
 
@@ -1878,8 +1878,8 @@ typedef apr_status_t (*apr_ldap_rename_cb)(apr_ldap_t *ldap, apr_status_t status
  * @param newrdn The new relative distinguished named of the object.
  * @param newparent The distinguished named of the parent object to move to.
  * @param flags If APR_LDAP_RENAME_DELETEOLDRDN is passed, the old RDN in the entry will be removed.
- * @param serverctrls NULL terminated array of server controls.
- * @param clientctrls NULL terminated array of client controls.
+ * @param serverctrls Array of server controls.
+ * @param clientctrls Array of client controls.
  * @param timeout The timeout to use for writes.
  * @param rename_cb The rename result callback function. When the rename process has
  * completed the success or failure of the rename is returned here. The callback
@@ -1931,7 +1931,7 @@ APU_DECLARE_LDAP(apr_status_t) apr_ldap_rename(apr_pool_t *pool,
  */
 typedef apr_status_t (*apr_ldap_delete_cb)(apr_ldap_t *ldap, apr_status_t status,
                                            const char *matcheddn,
-                                           apr_ldap_control_t **serverctrls,
+                                           apr_hash_t *serverctrls,
                                            void *ctx, apu_err_t *err);
 
 
@@ -1960,8 +1960,8 @@ typedef apr_status_t (*apr_ldap_delete_cb)(apr_ldap_t *ldap, apr_status_t status
  * not have any relationship with the LDAP connection pool.
  * @param ldap The ldap handle
  * @param dn The distinguished named of the object to delete.
- * @param serverctrls NULL terminated array of server controls.
- * @param clientctrls NULL terminated array of client controls.
+ * @param serverctrls Array of server controls.
+ * @param clientctrls Array of client controls.
  * @param timeout The timeout to use for writes.
  * @param delete_cb The delete result callback function. When the delete process has
  * completed the success or failure of the deletion is returned here. The callback
@@ -2042,8 +2042,8 @@ typedef apr_status_t (*apr_ldap_extended_cb)(apr_ldap_t *ldap, apr_status_t stat
  * @param ldap The ldap handle
  * @param oid The OID of the extended operation.
  * @param data The data used by the extended operation.
- * @param serverctrls NULL terminated array of server controls.
- * @param clientctrls NULL terminated array of client controls.
+ * @param serverctrls Array of server controls.
+ * @param clientctrls Array of client controls.
  * @param timeout The timeout to use for writes.
  * @param ext_cb The extended operation result callback function. When the extended operation process has
  * completed the success or failure of the extended operation is returned here. The callback

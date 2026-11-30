@@ -415,7 +415,7 @@ static apr_status_t test_ldap_vlv_result_cb(apr_ldap_t *ldap,
     if (APR_SUCCESS == status) {
         /* success */
     }
-    if (APR_STATUS_IS_OPERATIONS_ERROR(status)) {
+    else if (APR_STATUS_IS_OPERATIONS_ERROR(status)) {
         abts_log_message("apr_ldap_search() failed, most likely because the LDAP server does not have a VLV index configured: %s\n", apr_strerror(status, errbuf, sizeof(errbuf)));
     }
     else {
@@ -452,7 +452,7 @@ static apr_status_t test_ldap_vlv_entry_cb(apr_ldap_t *ldap,
 static apr_status_t test_ldap_delete_cb(apr_ldap_t *ldap,
                                         apr_status_t status,
                                         const char *matcheddn,
-                                        apr_ldap_control_t **serverctrls,
+                                        apr_hash_t *serverctrls,
                                         void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -522,7 +522,7 @@ static apr_status_t test_ldap_delete_cb(apr_ldap_t *ldap,
 static apr_status_t test_ldap_rename_cb(apr_ldap_t *ldap,
                                         apr_status_t status,
                                         const char *matcheddn,
-                                        apr_ldap_control_t **serverctrls,
+                                        apr_hash_t *serverctrls,
                                         void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -569,7 +569,7 @@ static apr_status_t test_ldap_rename_cb(apr_ldap_t *ldap,
 static apr_status_t test_ldap_modify_cb(apr_ldap_t *ldap,
                                         apr_status_t status,
                                         const char *matcheddn,
-                                        apr_ldap_control_t **serverctrls,
+                                        apr_hash_t *serverctrls,
                                         void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -620,7 +620,7 @@ static apr_status_t test_ldap_modify_cb(apr_ldap_t *ldap,
 static apr_status_t test_ldap_add_cb(apr_ldap_t *ldap,
                                      apr_status_t status,
                                      const char *matcheddn,
-                                     apr_ldap_control_t **serverctrls,
+                                     apr_hash_t *serverctrls,
                                      void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -715,7 +715,7 @@ static apr_status_t test_ldap_add_cb(apr_ldap_t *ldap,
 static apr_status_t test_ldap_compare_cb(apr_ldap_t *ldap,
                                          apr_status_t status,
                                          const char *matcheddn,
-                                         apr_ldap_control_t **serverctrls,
+                                         apr_hash_t *serverctrls,
                                          void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -950,7 +950,7 @@ static apr_status_t test_ldap_whoami_cb(apr_ldap_t *ldap, apr_status_t status,
 
 static apr_status_t test_ldap_bind_cb(apr_ldap_t *ldap, apr_status_t status,
                                          const char *matcheddn,
-                                         apr_ldap_control_t **serverctrls,
+                                         apr_hash_t *serverctrls,
                                          void *ctx, apu_err_t *err)
 {
     char errbuf[128];
@@ -1560,8 +1560,7 @@ static void test_ldap_global_opts(abts_case *tc, void *data)
 
     status = apr_ldap_option_get(pool, NULL, APR_LDAP_OPT_DEBUG_LEVEL, &opt, &err);
     if (APR_ENOTIMPL == status) {
-        abts_log_message("apr_ldap_option_get(APR_LDAP_OPT_DEBUG_LEVEL) not implemented on this platform, skipping test\n");
-        return; 
+        /* windows does not implement this, skip if so */
     }
     else { 
         ABTS_TRUE(tc, status == APR_SUCCESS);
