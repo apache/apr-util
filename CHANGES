@@ -1,6 +1,11 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.7.0
 
+  *) apr_ldap: Add APR_LDAP_OPT_TLS_URIS and APR_LDAP_OPT_TLS_CACERTURIS,
+     which allow certificates, keys, and CA certificates to be expressed
+     as URIs. This adds support for OpenSSL providers in LDAP.
+     [Graham Leggett]
+
   *) apr_uri: Update apr_uri_parse() and apr_uri_unparse() to decode / encode
      a % separating a zone identifier in an IPv6 literal if detected following
      RFC6874. PR69754. [Jens Finkhaeuser <jens@finkhaeuser.de>, Ruediger Pluem]
