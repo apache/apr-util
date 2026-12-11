@@ -1,6 +1,11 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_buckets: apr_bucket_alloc_destroy() no longer reads the bucket
+     allocator after giving its memory back, which was a read of freed
+     memory when the allocator returned that memory to the system
+     (apr_allocator_max_free_set()).  [Ben Laurie]
+
   *) apr_buckets: In the FILE bucket, use a short read to avoid
      repeatedly failing to morph into an MMAP bucket when a
      non-page-aligned file offset is used.  PR 70167.  [Joe Orton]
