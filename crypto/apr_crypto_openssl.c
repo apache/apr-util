@@ -37,7 +37,6 @@
 
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/engine.h>
 #include <openssl/opensslv.h>
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
 #include <openssl/macros.h>
@@ -85,11 +84,14 @@
 
 #endif /* defined(LIBRESSL_VERSION_NUMBER) */
 
-#if APR_USE_OPENSSL_PRE_3_0_API \
-    || (defined(OPENSSL_API_LEVEL) && OPENSSL_API_LEVEL < 30000)
+#if APR_USE_OPENSSL_PRE_3_0_API
 #define APR_USE_OPENSSL_ENGINE_API 1
 #else
 #define APR_USE_OPENSSL_ENGINE_API 0
+#endif
+
+#if APR_USE_OPENSSL_ENGINE_API
+#include <openssl/engine.h>
 #endif
 
 #define LOG_PREFIX "apr_crypto_openssl: "
@@ -173,9 +175,13 @@ static apr_status_t crypto_shutdown(void)
      * older.
      */
 
+#if APR_USE_OPENSSL_PRE_3_0_API
     ERR_free_strings();
     EVP_cleanup();
+#endif
+#if APR_USE_OPENSSL_ENGINE_API
     ENGINE_cleanup();
+#endif
 #endif
 
     return APR_SUCCESS;
@@ -188,6 +194,8 @@ static apr_status_t crypto_shutdown_helper(void *data)
 
 /**
  * Initialise the crypto library and perform one time initialisation.
+ *
+ * This is a noop from OpenSSL v3+.
  */
 static apr_status_t crypto_init(apr_pool_t *pool, const char *params,
         const apu_err_t **result)
@@ -198,7 +206,9 @@ static apr_status_t crypto_init(apr_pool_t *pool, const char *params,
      *
      * We tell openssl we want to include engine support.
      */
+#if APR_USE_OPENSSL_ENGINE_API
     OPENSSL_init_crypto(OPENSSL_INIT_ENGINE_ALL_BUILTIN, NULL);
+#endif
 
 #else
     /* Configuration below is for legacy versions Openssl v1.0 and
@@ -207,14 +217,20 @@ static apr_status_t crypto_init(apr_pool_t *pool, const char *params,
 
 #if APR_USE_OPENSSL_PRE_1_1_API
     (void)CRYPTO_malloc_init();
-#else
+#elif APR_USE_OPENSSL_PRE_3_0_API
     OPENSSL_malloc_init();
 #endif
+
+#if APR_USE_OPENSSL_PRE_3_0_API
     ERR_load_crypto_strings();
     /* SSL_load_error_strings(); */
     OpenSSL_add_all_algorithms();
+#endif
+
+#if APR_USE_OPENSSL_ENGINE_API
     ENGINE_load_builtin_engines();
     ENGINE_register_all_complete();
+#endif
 #endif
 
     apr_pool_cleanup_register(pool, pool, crypto_shutdown_helper,
