@@ -19,6 +19,22 @@ dnl Crypto module
 dnl
 
 dnl
+dnl APR_ADD_DIR_OPTION(variable, prefix, path)
+dnl
+dnl If <path> is a directory, append <prefix><path> to <variable>
+dnl Inherited from apr_common.m4 if available
+dnl
+m4_ifdef([APR_ADD_DIR_OPTION], [], [
+  AC_DEFUN([APR_ADD_DIR_OPTION], [
+    if test -d "$3/."; then
+      APR_ADDTO([$1], [$2$3])
+    else
+      test "x$silent" != "xyes" && echo "  not a directory: $3"
+    fi
+  ])
+])
+
+dnl
 dnl APU_CHECK_CRYPTO: look for crypto libraries and headers
 dnl
 AC_DEFUN([APU_CHECK_CRYPTO], [
@@ -103,8 +119,9 @@ AC_DEFUN([APU_CHECK_CRYPTO_OPENSSL], [
     elif test "$withval" = "no"; then
       apu_have_openssl=0
     else
-      openssl_CPPFLAGS="-I$withval/include"
-      openssl_LDFLAGS="-L$withval/lib -L$withval/lib64"
+      APR_ADD_DIR_OPTION([openssl_CPPFLAGS], [-I], [$withval/include])
+      APR_ADD_DIR_OPTION([openssl_LDFLAGS], [-L], [$withval/lib])
+      APR_ADD_DIR_OPTION([openssl_LDFLAGS], [-L], [$withval/lib64])
 
       APR_ADDTO(CPPFLAGS, [$openssl_CPPFLAGS])
       APR_ADDTO(LDFLAGS, [$openssl_LDFLAGS])
