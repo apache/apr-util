@@ -1,6 +1,11 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_buckets: Don't mmap() FILE buckets of up to 64 KiB, read them
+     instead, which scales better with threads.  PR 70415.
+     [Michael Tautschnig <tautschn amazon.com>,
+      Norbert Manthey <nmanthey amazon.de>]
+
   *) apr_buckets: apr_bucket_alloc_destroy() no longer reads the bucket
      allocator after giving its memory back, which was a read of freed
      memory when the allocator returned that memory to the system
