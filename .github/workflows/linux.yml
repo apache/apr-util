@@ -91,6 +91,18 @@ jobs:
     - if: ${{ matrix.config-output != '' }}
       name: check for expected configure output ${{ matrix.config-output }}
       run: for var in ${{ matrix.config-output }}; do grep "^#define *${var} *1" include/apu.h; done
+    - if: ${{ matrix.os == 'ubuntu-24.04' }}
+      name: compile the headers as C++
+      run: |
+        for cxx in g++ clang++; do
+          command -v $cxx >/dev/null || continue
+          for std in c++98 c++11 c++20; do
+            echo "$cxx -std=$std"
+            $cxx -std=$std -Wall -Wextra -Wshadow -pedantic -Werror \
+                 -fsyntax-only -Iinclude -I/tmp/apr-root/include/apr-1 \
+                 test/testcxx.cpp
+          done
+        done
     - name: make
       run: make $MARGS
     - name: install
