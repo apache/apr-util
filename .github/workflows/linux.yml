@@ -7,9 +7,6 @@ on:
   pull_request:
     branches: [ "1.7.x", "1.6.x" ]
 
-env:
-  MARGS: "-j2"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -82,7 +79,7 @@ jobs:
       run: |
         ./buildconf
         ./configure ${{ matrix.apr-config }} --prefix=/tmp/apr-root
-        make $MARGS
+        make -j"$(nproc)"
         make install
     - name: buildconf
       run: ./buildconf --with-apr=./apr
@@ -104,8 +101,8 @@ jobs:
           done
         done
     - name: make
-      run: make $MARGS
+      run: make -j"$(nproc)"
     - name: install
       run: make install
     - name: check
-      run: make check
+      run: make -C test -j"$(nproc)" && make check
