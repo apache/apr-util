@@ -1,6 +1,10 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.7.0
 
+  *) apr_xml: With libxml2, fail on the elements depth limit like the other
+     parsers do, and don't crash when libxml2 has no last error to tell.
+     [Yann Ylavic]
+
   *) apr_uri: Optimize apr_uri_port_of_scheme(), looking the scheme up by
      its first character rather than walking a table.  [Yann Ylavic]
 
