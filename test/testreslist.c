@@ -34,12 +34,34 @@
 #define RESLIST_MIN   3
 #define RESLIST_SMAX 10
 #define RESLIST_HMAX 20
-#define RESLIST_TTL  APR_TIME_C(35000) /* 35 ms */
+#define RESLIST_TTL  APR_TIME_C(35000) /* 35 ms, at least (see reslist_ttl()) */
 #define CONSUMER_THREADS 25
 #define CONSUMER_ITERATIONS 250
 #define CONSTRUCT_SLEEP_TIME  APR_TIME_C(25000) /* 25 ms */
 #define DESTRUCT_SLEEP_TIME   APR_TIME_C(10000) /* 10 ms */
 #define WORK_DELAY_SLEEP_TIME APR_TIME_C(15000) /* 15 ms */
+
+/* The resources' TTL: RESLIST_TTL, stretched as the shortest sleeps of the
+ * test (DESTRUCT_SLEEP_TIME) are where the platform makes them longer (e.g.
+ * Windows' ~15.6 ms timer), so that the resources don't all expire while
+ * used (sleeping), each destroyed and constructed again (sleeping too) with
+ * the threads waiting.
+ */
+static apr_interval_time_t reslist_ttl(void)
+{
+    apr_time_t start = apr_time_now();
+    apr_interval_time_t slept;
+    int i;
+
+    for (i = 0; i < 10; i++) {
+        apr_sleep(DESTRUCT_SLEEP_TIME);
+    }
+    slept = (apr_time_now() - start) / 10;
+    if (slept <= DESTRUCT_SLEEP_TIME) {
+        return RESLIST_TTL;
+    }
+    return RESLIST_TTL * slept / DESTRUCT_SLEEP_TIME;
+}
 
 typedef struct {
     apr_interval_time_t sleep_upon_construct;
@@ -171,14 +193,15 @@ static void test_timeout(abts_case *tc, apr_reslist_t *rl)
     }
 }
 
-static void test_shrinking(abts_case *tc, apr_reslist_t *rl)
+static void test_shrinking(abts_case *tc, apr_reslist_t *rl,
+                           apr_interval_time_t ttl)
 {
     apr_status_t rv;
     my_resource_t *resources[RESLIST_HMAX];
     my_resource_t *res;
     void *vp;
     int i;
-    int sleep_time = RESLIST_TTL / RESLIST_HMAX;
+    apr_interval_time_t sleep_time = ttl / RESLIST_HMAX;
 
     /* deplete all possible resources from the resource list */
     for (i = 0; i < RESLIST_HMAX; i++) {
@@ -200,7 +223,8 @@ static void test_shrinking(abts_case *tc, apr_reslist_t *rl)
         rv = apr_reslist_release(rl, res);
         ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
     }
-    apr_sleep(sleep_time);
+    /* All the idle resources expired, whatever the TTL */
+    apr_sleep(ttl);
 
     /*
      * Now free the remaining elements. This should trigger the shrinking of
@@ -220,6 +244,7 @@ static void test_reslist(abts_case *tc, void *data)
     my_parameters_t *params;
     apr_thread_pool_t *thrp;
     my_thread_info_t thread_info[CONSUMER_THREADS];
+    apr_interval_time_t ttl = reslist_ttl();
 
     rv = apr_thread_pool_create(&thrp, CONSUMER_THREADS/2, CONSUMER_THREADS, p);
     ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
@@ -232,7 +257,7 @@ static void test_reslist(abts_case *tc, void *data)
 
     /* We're going to want 10 blocks of data from our target rmm. */
     rv = apr_reslist_create(&rl, RESLIST_MIN, RESLIST_SMAX, RESLIST_HMAX,
-                            RESLIST_TTL, my_constructor, my_destructor,
+                            ttl, my_constructor, my_destructor,
                             params, p);
     ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
 
@@ -251,7 +276,7 @@ static void test_reslist(abts_case *tc, void *data)
 
     test_timeout(tc, rl);
 
-    test_shrinking(tc, rl);
+    test_shrinking(tc, rl, ttl);
     ABTS_INT_EQUAL(tc, RESLIST_SMAX, params->c_count - params->d_count);
 
     rv = apr_reslist_destroy(rl);

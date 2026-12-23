@@ -44,7 +44,8 @@ const struct testlist {
     {testqueue},
     {testreslist},
     {testsiphash},
-    {testjson}
+    {testjson},
+    {testjose}
 };
 
 #endif /* APR_TEST_INCLUDES */
