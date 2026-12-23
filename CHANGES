@@ -1,6 +1,13 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.7.0
 
+  *) apr_uri: Optimize apr_uri_port_of_scheme(), looking the scheme up by
+     its first character rather than walking a table.  [Yann Ylavic]
+
+  *) apr_uri: apr_uri_parse() now sets the scheme's default port when the
+     authority has no port, as it already did for an empty port ("host:").
+     [Yann Ylavic]
+
   *) apr_buckets: Don't mmap() FILE buckets of up to 64 KiB, read them
      instead, which scales better with threads.  PR 70415.
      [Michael Tautschnig <tautschn amazon.com>,

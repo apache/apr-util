@@ -35,6 +35,7 @@ struct aup_test {
     const char *query;
     const char *fragment;
     apr_port_t  port;
+    const char *unparsed; /* apr_uri_unparse()'s result, if not uri */
 };
 
 struct aup_test aup_tests[] =
@@ -81,29 +82,112 @@ struct aup_test aup_tests[] =
     },
     {
         "http://sonyamt:garbage@127.0.0.1/filespace/",
-        0, "http", "sonyamt:garbage@127.0.0.1", "sonyamt", "garbage", "127.0.0.1", NULL, "/filespace/", NULL, NULL, 0
+        0, "http", "sonyamt:garbage@127.0.0.1", "sonyamt", "garbage", "127.0.0.1", NULL, "/filespace/", NULL, NULL, 80
     },
     {
         "http://sonyamt:garbage@[fe80::1]/filespace/",
-        0, "http", "sonyamt:garbage@[fe80::1]", "sonyamt", "garbage", "fe80::1", NULL, "/filespace/", NULL, NULL, 0
+        0, "http", "sonyamt:garbage@[fe80::1]", "sonyamt", "garbage", "fe80::1", NULL, "/filespace/", NULL, NULL, 80
     },
     {
         "http://sonyamt@[fe80::1]/filespace/?arg1=store",
-        0, "http", "sonyamt@[fe80::1]", "sonyamt", NULL, "fe80::1", NULL, "/filespace/", "arg1=store", NULL, 0
+        0, "http", "sonyamt@[fe80::1]", "sonyamt", NULL, "fe80::1", NULL, "/filespace/", "arg1=store", NULL, 80
     },
     {
         /* https://datatracker.ietf.org/doc/html/rfc6874 */
         "http://[fe80::1%25iface]/",
-        0, "http", "[fe80::1%25iface]", NULL, NULL, "fe80::1%iface", NULL, "/", NULL, NULL, 0
+        0, "http", "[fe80::1%25iface]", NULL, NULL, "fe80::1%iface", NULL, "/", NULL, NULL, 80
     },
     {
         /* https://datatracker.ietf.org/doc/html/rfc6874 */
         "http://[ffff::1%25iface]/",
-        0, "http", "[ffff::1%25iface]", NULL, NULL, "ffff::1%25iface", NULL, "/", NULL, NULL, 0
+        0, "http", "[ffff::1%25iface]", NULL, NULL, "ffff::1%25iface", NULL, "/", NULL, NULL, 80
+    },
+    {
+        "https://example.com/",
+        0, "https", "example.com", NULL, NULL, "example.com", NULL, "/", NULL, NULL, 443
+    },
+    {
+        "http://example.com:/",
+        0, "http", "example.com:", NULL, NULL, "example.com", "", "/", NULL, NULL, 80,
+        "http://example.com/"
     },
     {
         "http://localhost",
-        0, "http", "localhost", NULL, NULL, "localhost", NULL, NULL, NULL, NULL, 0
+        0, "http", "localhost", NULL, NULL, "localhost", NULL, NULL, NULL, NULL, 80
+    },
+    /* The port of a URI with an authority: the one given, else the scheme's
+     * default (0 for an unknown scheme), on every path of apr_uri_parse(). */
+    {
+        "http://example.com?q=1",
+        0, "http", "example.com", NULL, NULL, "example.com", NULL, NULL, "q=1", NULL, 80
+    },
+    {
+        "http://example.com#frag",
+        0, "http", "example.com", NULL, NULL, "example.com", NULL, NULL, NULL, "frag", 80
+    },
+    {
+        "HTTP://Example.COM/",
+        0, "HTTP", "Example.COM", NULL, NULL, "Example.COM", NULL, "/", NULL, NULL, 80
+    },
+    {
+        "ftp://ftp.example.com/pub/",
+        0, "ftp", "ftp.example.com", NULL, NULL, "ftp.example.com", NULL, "/pub/", NULL, NULL, 21
+    },
+    {
+        "ssh://user@example.com/",
+        0, "ssh", "user@example.com", "user", NULL, "example.com", NULL, "/", NULL, NULL, 22
+    },
+    {
+        "http://user:pass@example.com:/",
+        0, "http", "user:pass@example.com:", "user", "pass", "example.com", "", "/", NULL, NULL, 80,
+        "http://user:pass@example.com/"
+    },
+    {
+        "http://[::1]/",
+        0, "http", "[::1]", NULL, NULL, "::1", NULL, "/", NULL, NULL, 80
+    },
+    {
+        "http://[::1]:/",
+        0, "http", "[::1]:", NULL, NULL, "::1", "", "/", NULL, NULL, 80,
+        "http://[::1]/"
+    },
+    {
+        "http://[::1]:8080/",
+        0, "http", "[::1]:8080", NULL, NULL, "::1", "8080", "/", NULL, NULL, 8080
+    },
+    {
+        "http://example.com:0/",
+        0, "http", "example.com:0", NULL, NULL, "example.com", "0", "/", NULL, NULL, 0,
+        "http://example.com/"
+    },
+    {
+        "https://example.com:80/",
+        0, "https", "example.com:80", NULL, NULL, "example.com", "80", "/", NULL, NULL, 80
+    },
+    {
+        "http:///path",
+        0, "http", "", NULL, NULL, "", NULL, "/path", NULL, NULL, 80
+    },
+    {
+        "foo://example.com/",
+        0, "foo", "example.com", NULL, NULL, "example.com", NULL, "/", NULL, NULL, 0
+    },
+    {
+        "foo://example.com:1234/",
+        0, "foo", "example.com:1234", NULL, NULL, "example.com", "1234", "/", NULL, NULL, 1234
+    },
+    {
+        "//example.com:8080/",
+        0, NULL, "example.com:8080", NULL, NULL, "example.com", "8080", "/", NULL, NULL, 8080
+    },
+    /* No authority, no port */
+    {
+        "http:/path",
+        0, "http", NULL, NULL, NULL, NULL, NULL, "/path", NULL, NULL, 0
+    },
+    {
+        "mailto:user@example.com",
+        0, "mailto", NULL, NULL, NULL, NULL, NULL, "user@example.com", NULL, NULL, 0
     },
     {
         "//www.apache.org/",
@@ -301,7 +385,7 @@ static void test_aup(abts_case *tc, void *data)
             ABTS_INT_EQUAL(tc, t->port, info.port);
 
             s = apr_uri_unparse(p, &info, APR_URI_UNP_REVEALPASSWORD);
-            ABTS_STR_EQUAL(tc, t->uri, s);
+            ABTS_STR_EQUAL(tc, t->unparsed ? t->unparsed : t->uri, s);
 
             s = apr_uri_unparse(p, &info, APR_URI_UNP_OMITSITEPART);
             apr_uri_parse(p, s, &info);
@@ -339,12 +423,75 @@ static void test_uph(abts_case *tc, void *data)
     }
 }
 
+struct pos_test {
+    const char *scheme;
+    apr_port_t port;
+};
+
+static const struct pos_test pos_tests[] =
+{
+    /* every scheme recognized */
+    { "acap",     APR_URI_ACAP_DEFAULT_PORT },
+    { "ftp",      APR_URI_FTP_DEFAULT_PORT },
+    { "gopher",   APR_URI_GOPHER_DEFAULT_PORT },
+    { "http",     APR_URI_HTTP_DEFAULT_PORT },
+    { "https",    APR_URI_HTTPS_DEFAULT_PORT },
+    { "imap",     APR_URI_IMAP_DEFAULT_PORT },
+    { "ldap",     APR_URI_LDAP_DEFAULT_PORT },
+    { "nfs",      APR_URI_NFS_DEFAULT_PORT },
+    { "nntp",     APR_URI_NNTP_DEFAULT_PORT },
+    { "pop",      APR_URI_POP_DEFAULT_PORT },
+    { "prospero", APR_URI_PROSPERO_DEFAULT_PORT },
+    { "rtsp",     APR_URI_RTSP_DEFAULT_PORT },
+    { "sip",      APR_URI_SIP_DEFAULT_PORT },
+    { "snews",    APR_URI_SNEWS_DEFAULT_PORT },
+    { "ssh",      APR_URI_SSH_DEFAULT_PORT },
+    { "telnet",   APR_URI_TELNET_DEFAULT_PORT },
+    { "tip",      APR_URI_TIP_DEFAULT_PORT },
+    { "wais",     APR_URI_WAIS_DEFAULT_PORT },
+    { "z39.50r",  APR_URI_WAIS_DEFAULT_PORT },
+    { "z39.50s",  APR_URI_WAIS_DEFAULT_PORT },
+    /* case-insensitive */
+    { "HTTP",     APR_URI_HTTP_DEFAULT_PORT },
+    { "Https",    APR_URI_HTTPS_DEFAULT_PORT },
+    { "Prospero", APR_URI_PROSPERO_DEFAULT_PORT },
+    { "sSh",      APR_URI_SSH_DEFAULT_PORT },
+    { "Z39.50R",  APR_URI_WAIS_DEFAULT_PORT },
+    /* unknown */
+    { "",         0 },
+    { "h",        0 },
+    { "htt",      0 },
+    { "httpx",    0 },
+    { "https2",   0 },
+    { "shttp",    0 },
+    { "z39.50",   0 },
+    { "z39.50x",  0 },
+    { "file",     0 },
+    { "mailto",   0 },
+    { "unknown",  0 },
+};
+
+static void test_port_of_scheme(abts_case *tc, void *data)
+{
+    apr_size_t i;
+
+    for (i = 0; i < sizeof(pos_tests) / sizeof(pos_tests[0]); i++) {
+        const struct pos_test *t = &pos_tests[i];
+        char msg[64];
+
+        apr_snprintf(msg, sizeof(msg), "scheme \"%s\"", t->scheme);
+        ABTS_ASSERT(tc, msg, apr_uri_port_of_scheme(t->scheme) == t->port);
+    }
+    ABTS_INT_EQUAL(tc, 0, apr_uri_port_of_scheme(NULL));
+}
+
 abts_suite *testuri(abts_suite *suite)
 {
     suite = ADD_SUITE(suite);
 
     abts_run_test(suite, test_aup, NULL);
     abts_run_test(suite, test_uph, NULL);
+    abts_run_test(suite, test_port_of_scheme, NULL);
 
     return suite;
 }
