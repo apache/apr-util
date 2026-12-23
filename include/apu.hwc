@@ -132,7 +132,7 @@
 
 #cmakedefine01 APU_HAVE_ODBC
 #cmakedefine01 APU_HAVE_SQLITE3
-#cmakedefine01 APU_HAVE_PGSQ
+#cmakedefine01 APU_HAVE_PGSQL
 #cmakedefine01 APU_HAVE_CRYPTO
 #cmakedefine01 APU_HAVE_OPENSSL
 #cmakedefine01 APU_HAVE_CRYPTO_PRNG
