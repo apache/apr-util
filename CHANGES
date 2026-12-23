@@ -1,6 +1,10 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.7.0
 
+  *) Build: Compile and link apr-util, its modules and its tests with the
+     CFLAGS, CPPFLAGS, LDFLAGS and LIBS given to its configure as well as
+     those of the APR it builds against.  [Yann Ylavic]
+
   *) apr_crypto_openssl: Re-key the ChaCha20 PRNG stream with a zero IV rather
      than NULL, which keeps the previous key's counter (advanced by a partial
      block since OpenSSL 3.6) and made the PRNG's output depend on the OpenSSL

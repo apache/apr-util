@@ -49,6 +49,12 @@ TARGETS = $(TARGET_LIB) aprutil.exp apu-config.out $(APU_MODULES)
 
 # bring in rules.mk for standard functionality
 @INCLUDE_RULES@
+# rules.mk is APR's: use the flags this configure computed (APR's and
+# the user's), not APR's alone
+CFLAGS = @CFLAGS@
+CPPFLAGS = @CPPFLAGS@
+LDFLAGS = @LDFLAGS@
+LIBS = @LIBS@
 @INCLUDE_OUTPUTS@
 
 CLEAN_SUBDIRS = test @APR_ICONV_DIR@

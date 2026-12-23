@@ -23,6 +23,12 @@ dnl Generate ./config.nice for reproducing runs of configure
 dnl 
 APR_CONFIG_NICE(config.nice)
 
+dnl The flags as given, for the Makefiles (see below rules.mk's copy)
+apu_given_CFLAGS="$CFLAGS"
+apu_given_CPPFLAGS="$CPPFLAGS"
+apu_given_LDFLAGS="$LDFLAGS"
+apu_given_LIBS="$LIBS"
+
 dnl # Some initial steps for configuration.  We setup the default directory
 dnl # and which files are to be configured.
 
@@ -312,6 +318,16 @@ case $host in
         cp $APR_BUILD_DIR/apr_rules.mk $abs_builddir/build/rules.mk
         ;;
 esac
+
+dnl The Makefiles use our CFLAGS, CPPFLAGS, LDFLAGS and LIBS rather than
+dnl rules.mk's (APR's, those APR was configured with): those first, then
+dnl the ones given to this configure, which win where they conflict.  What
+dnl this configure adds goes through APRUTIL_* and rules.mk's EXTRA_*.
+for apu_var in CFLAGS CPPFLAGS LDFLAGS LIBS; do
+    apu_val=`sed -n "s/^$apu_var=//p" $abs_builddir/build/rules.mk`
+    eval "apu_given=\$apu_given_$apu_var"
+    eval "$apu_var=\"\$apu_val \$apu_given\""
+done
 
 dnl
 dnl BSD/OS (BSDi) needs to use a different include syntax in the Makefiles
