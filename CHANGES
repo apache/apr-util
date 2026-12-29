@@ -1,6 +1,10 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_uri_parse, apr_uri_parse_hostinfo: Reject a port with anything but
+     digits or above 65535, and anything but a port after the "]" of a
+     literal IPv6 address.  PR 69436.  [Arturo Bernal, Yann Ylavic]
+
   *) apr_buckets: Don't mmap() FILE buckets of up to 64 KiB, read them
      instead, which scales better with threads.  PR 70415.
      [Michael Tautschnig <tautschn amazon.com>,

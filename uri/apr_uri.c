@@ -25,6 +25,7 @@
 #include "apr.h"
 #include "apr_general.h"
 #include "apr_strings.h"
+#include "apr_lib.h"
 
 #define APR_WANT_STRFUNC
 #include "apr_want.h"
@@ -711,6 +712,28 @@ static const unsigned char uri_delims[256] = {
 #define NOTEND_HOSTINFO   (T_SLASH | T_QUESTION | T_HASH | T_NUL)
 #define NOTEND_PATH       (T_QUESTION | T_HASH | T_NUL)
 
+/* Parses a port made of digits only, up to 65535 */
+static apr_status_t parse_port(const char *str, apr_port_t *port)
+{
+    apr_uint32_t value = 0;
+
+    if (*str == '\0') {
+        return APR_EGENERAL;
+    }
+    do {
+        if (!apr_isdigit(*str)) {
+            return APR_EGENERAL;
+        }
+        value = value * 10 + (*str - '0');
+        if (value > 65535) {
+            return APR_EGENERAL;
+        }
+    } while (*++str);
+
+    *port = (apr_port_t)value;
+    return APR_SUCCESS;
+}
+
 /* apr_uri_parse():
  * Parse a given URI, fill in all supplied fields of a apr_uri_t
  * structure. This eliminates the necessity of extracting host, port,
@@ -725,8 +748,6 @@ APU_DECLARE(apr_status_t) apr_uri_parse(apr_pool_t *p, const char *uri,
     const char *s;
     const char *s1;
     const char *hostinfo;
-    char *endstr;
-    int port;
     int v6_offset1 = 0, v6_offset2 = 0;
 
     /* Initialize the structure.
@@ -862,6 +883,10 @@ deal_with_host:
                 return APR_EGENERAL;
             }
             if (*++s != ':') {
+                if (s != uri) {
+                    /* Neither a port nor the end after ']' */
+                    return APR_EGENERAL;
+                }
                 s = NULL; /* no port */
             }
         }
@@ -881,13 +906,11 @@ deal_with_host:
         ++s;
         uptr->port_str = apr_pstrmemdup(p, s, uri - s);
         if (uri != s) {
-            port = strtol(uptr->port_str, &endstr, 10);
-            uptr->port = port;
-            if (*endstr == '\0') {
-                goto deal_with_path;
+            if (parse_port(uptr->port_str, &uptr->port) != APR_SUCCESS) {
+                /* Invalid characters after ':', or port out of range, found */
+                return APR_EGENERAL;
             }
-            /* Invalid characters after ':' found */
-            return APR_EGENERAL;
+            goto deal_with_path;
         }
         uptr->port = apr_uri_port_of_scheme(uptr->scheme);
         goto deal_with_path;
@@ -917,7 +940,6 @@ APU_DECLARE(apr_status_t) apr_uri_parse_hostinfo(apr_pool_t *p,
                                                  apr_uri_t *uptr)
 {
     const char *s;
-    char *endstr;
     const char *rsb;
     int v6_offset1 = 0;
 
@@ -949,12 +971,5 @@ APU_DECLARE(apr_status_t) apr_uri_parse_hostinfo(apr_pool_t *p,
     uptr->hostname = apr_pstrndup(p, hostinfo, s - hostinfo - v6_offset1);
     ++s;
     uptr->port_str = apr_pstrdup(p, s);
-    if (*s != '\0') {
-        uptr->port = (unsigned short) strtol(uptr->port_str, &endstr, 10);
-        if (*endstr == '\0') {
-            return APR_SUCCESS;
-        }
-        /* Invalid characters after ':' found */
-    }
-    return APR_EGENERAL;
+    return parse_port(uptr->port_str, &uptr->port);
 }

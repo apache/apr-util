@@ -35,6 +35,7 @@ struct aup_test {
     const char *query;
     const char *fragment;
     apr_port_t  port;
+    const char *unparsed; /* apr_uri_unparse()'s result, if not uri */
 };
 
 struct aup_test aup_tests[] =
@@ -94,6 +95,87 @@ struct aup_test aup_tests[] =
     {
         "http://localhost",
         0, "http", "localhost", NULL, NULL, "localhost", NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://[::1]",
+        0, "http", "[::1]", NULL, NULL, "::1", NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://[::1]?q=1",
+        0, "http", "[::1]", NULL, NULL, "::1", NULL, NULL, "q=1", NULL, 0
+    },
+    {
+        "http://[::1]#frag",
+        0, "http", "[::1]", NULL, NULL, "::1", NULL, NULL, NULL, "frag", 0
+    },
+    {
+        "http://user:pw@[::1]:80/",
+        0, "http", "user:pw@[::1]:80", "user", "pw", "::1", "80", "/", NULL, NULL, 80,
+        "http://user:pw@[::1]/"
+    },
+    /* Only a port can follow the ']' of an IPv6 address. */
+    {
+        "http://[::1]8080/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://[::1]example.com/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://[::1]example.com:80/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://[::1]]/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://user@[::1]8080/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:65535/",
+        0, "http", "example.com:65535", NULL, NULL, "example.com", "65535", "/", NULL, NULL, 65535
+    },
+    /* Port out of the valid 0-65535 range must be rejected, not truncated. */
+    {
+        "http://example.com:65536/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:65616/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:-65456/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    /* A port is made of digits only, leading zeros accepted. */
+    {
+        "http://example.com:+80/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com: 80/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:-0/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:18446744073709551696/",
+        APR_EGENERAL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
+    },
+    {
+        "http://example.com:080/",
+        0, "http", "example.com:080", NULL, NULL, "example.com", "080", "/", NULL, NULL, 80,
+        "http://example.com/"
+    },
+    {
+        "http://example.com:08080/",
+        0, "http", "example.com:08080", NULL, NULL, "example.com", "08080", "/", NULL, NULL, 8080
     },
     {
         "//www.apache.org/",
@@ -208,7 +290,45 @@ struct uph_test uph_tests[] =
         0, "127.0.0.1", "443", 443
     },
     {
+        "www.ibm.com:65535",
+        0, "www.ibm.com", "65535", 65535
+    },
+    /* Port out of the valid 0-65535 range must be rejected, not truncated. */
+    {
+        "www.ibm.com:65536",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "www.ibm.com:-65456",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    /* A port is made of digits only, leading zeros accepted. */
+    {
+        "www.ibm.com:+80",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "www.ibm.com: 80",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "www.ibm.com:-0",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "www.ibm.com:18446744073709551696",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "www.ibm.com:080",
+        0, "www.ibm.com", "080", 80
+    },
+    {
         "127.0.0.1",
+        APR_EGENERAL, NULL, NULL, 0
+    },
+    {
+        "[::1]8080",
         APR_EGENERAL, NULL, NULL, 0
     },
     {
@@ -281,7 +401,7 @@ static void test_aup(abts_case *tc, void *data)
             ABTS_INT_EQUAL(tc, t->port, info.port);
 
             s = apr_uri_unparse(p, &info, APR_URI_UNP_REVEALPASSWORD);
-            ABTS_STR_EQUAL(tc, t->uri, s);
+            ABTS_STR_EQUAL(tc, t->unparsed ? t->unparsed : t->uri, s);
 
             s = apr_uri_unparse(p, &info, APR_URI_UNP_OMITSITEPART);
             apr_uri_parse(p, s, &info);
