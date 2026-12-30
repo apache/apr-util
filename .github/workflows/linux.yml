@@ -58,6 +58,28 @@ jobs:
             notest-cflags: -Werror
             os: ubuntu-latest
             packages: libdb5.3-dev libldap-dev libsasl2-dev
+          - name: Pool-debug, maintainer-mode
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug --enable-maintainer-mode
+            config-output: APU_HAVE_SDBM
+            notest-cflags: -Werror
+            os: ubuntu-latest
+          - name: UBSan
+            apr-version: 1.7.x
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=undefined -fno-sanitize-recover=undefined
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libexpat1-dev
+            os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     env:
       NOTEST_CFLAGS: ${{ matrix.notest-cflags }}
