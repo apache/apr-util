@@ -1140,6 +1140,8 @@ APU_DECLARE(apr_status_t) apr_uri_parse_hostinfo(apr_pool_t *p,
     const char *s;
     const char *rsb;
     int v6_offset1 = 0;
+    int have_zone_id = 0;
+    apr_status_t err;
 
     /* Initialize the structure.
      */
@@ -1169,9 +1171,8 @@ APU_DECLARE(apr_status_t) apr_uri_parse_hostinfo(apr_pool_t *p,
     uptr->hostname = apr_pstrndup(p, hostinfo, s - hostinfo - v6_offset1);
 
     /* Again, ensure zone IDs are decoded. */
-    int have_zone_id = 0;
-    apr_status_t err = detect_scope_zone_id(&have_zone_id, uptr->hostname,
-                                            strlen(uptr->hostname));
+    err = detect_scope_zone_id(&have_zone_id, uptr->hostname,
+                               strlen(uptr->hostname));
     /* FIXME: Ignore APR_EINVAL (invalid escaped character) for now as old code
      * may rely on it silently getting ignored?
      */

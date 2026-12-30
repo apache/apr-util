@@ -233,6 +233,7 @@ APU_DECLARE(apr_status_t) apr_buffer_arraydup(apr_buffer_t **out,
 {
     apr_buffer_t *dst = alloc(ctx, nelts * sizeof(apr_buffer_t));
     const apr_buffer_t *src = in;
+    int i;
 
     *out = dst;
 
@@ -240,7 +241,6 @@ APU_DECLARE(apr_status_t) apr_buffer_arraydup(apr_buffer_t **out,
         return APR_ENOMEM;
     }
 
-    int i;
     for (i = 0; i < nelts; i++) {
 
         /* absolute value is size of mem buffer including optional terminating zero */
