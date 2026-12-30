@@ -749,6 +749,7 @@ static apr_status_t crypto_cipher_mechanism(apr_crypto_key_t *key,
     if (!key->key) {
         return APR_ENOMEM;
     }
+    apr_crypto_clear(p, key->key, key->keyLen);
 
     return APR_SUCCESS;
 }
@@ -917,6 +918,11 @@ static apr_status_t crypto_key(apr_crypto_key_t **k,
             key->mac = EVP_MAC_fetch(NULL, "HMAC", NULL);
         }
         else {
+            /* decide on what cipher mechanism we will be using */
+            rv = crypto_cipher_mechanism(key, rec->type, rec->mode, rec->pad, p);
+            if (APR_SUCCESS != rv) {
+                return rv;
+            }
             key->mac = EVP_MAC_fetch(NULL, "CMAC", NULL);
         }
         if (!key->mac) {
@@ -1175,6 +1181,7 @@ static apr_status_t crypto_block_encrypt(unsigned char **out,
             if (!buffer) {
                 return APR_ENOMEM;
             }
+            apr_crypto_clear(block->pool, buffer, inlen + EVP_MAX_BLOCK_LENGTH);
             *out = buffer;
         }
 
@@ -1380,6 +1387,7 @@ static apr_status_t crypto_block_decrypt(unsigned char **out,
             if (!buffer) {
                 return APR_ENOMEM;
             }
+            apr_crypto_clear(block->pool, buffer, inlen + EVP_MAX_BLOCK_LENGTH);
             *out = buffer;
         }
 
@@ -1506,6 +1514,8 @@ static apr_status_t crypto_digest_init(apr_crypto_digest_t **d,
         }
 #else
         OSSL_PARAM params[2];
+        const unsigned char *secret;
+        apr_size_t secretLen;
         if (!digest->macCtx) {
             digest->macCtx = EVP_MAC_CTX_new(key->mac);
             if (!digest->macCtx) {
@@ -1517,18 +1527,19 @@ static apr_status_t crypto_digest_init(apr_crypto_digest_t **d,
                 OSSL_PARAM_construct_utf8_string("digest",
                                                  (char *)EVP_MD_name(key->md),
                                                  0);
+            secret = key->rec->k.hmac.secret;
+            secretLen = key->rec->k.hmac.secretLen;
         }
         else {
             params[0] =
                 OSSL_PARAM_construct_utf8_string("cipher",
                                                  (char *)EVP_CIPHER_name(key->cipher),
                                                  0);
+            secret = key->rec->k.cmac.secret;
+            secretLen = key->rec->k.cmac.secretLen;
         }
         params[1] = OSSL_PARAM_construct_end();
-        if (!EVP_MAC_init(digest->macCtx,
-                          key->rec->k.hmac.secret,
-                          key->rec->k.hmac.secretLen,
-                          params)) {
+        if (!EVP_MAC_init(digest->macCtx, secret, secretLen, params)) {
             return APR_EINIT;
         }
 #endif
@@ -1596,6 +1607,7 @@ static apr_status_t crypto_digest_final(apr_crypto_digest_t *digest)
                 if (!digest->rec->d.hash.s) {
                     return APR_ENOMEM;
                 }
+                apr_crypto_clear(digest->pool, digest->rec->d.hash.s, len);
             }
 
             /* then, determine the signature */
@@ -1638,6 +1650,7 @@ static apr_status_t crypto_digest_final(apr_crypto_digest_t *digest)
                     if (!digest->rec->d.sign.s) {
                         return APR_ENOMEM;
                     }
+                    apr_crypto_clear(digest->pool, digest->rec->d.sign.s, len);
                 }
 
                 /* then, determine the signature */
@@ -1668,6 +1681,7 @@ static apr_status_t crypto_digest_final(apr_crypto_digest_t *digest)
                     if (!digest->rec->d.verify.s) {
                         return APR_ENOMEM;
                     }
+                    apr_crypto_clear(digest->pool, digest->rec->d.verify.s, len);
                 }
 
                 /* then, determine the signature */
