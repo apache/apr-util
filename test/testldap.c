@@ -71,9 +71,9 @@
   *
   * One or more of the following, based on what you have available.
   *
-  * - TESTLDAP=ldap://localhost:389
-  * - TESTLDAP_TLS=ldap://starttls.server:389
-  * - TESTLDAPS=ldaps://ssl.server:636
+  * - TESTLDAP=localhost[:389]
+  * - TESTLDAP_TLS=starttls.server[:389]
+  * - TESTLDAPS=ssl.server[:636]
   * - TESTLDAPI=/tmp/slapd-server.socket
   *
   * Digital certificates:
@@ -168,7 +168,8 @@ static int add_ldap_certs(abts_case *tc)
     apr_ldap_err_t *result = NULL;
 
     if ((status = apr_dir_open(&thedir, DIRNAME, p)) == APR_SUCCESS) {
-        apr_ldap_opt_tls_cert_t *cert = (apr_ldap_opt_tls_cert_t *)apr_pcalloc(p, sizeof(apr_ldap_opt_tls_cert_t));
+        apr_array_header_t *certs;
+        apr_ldap_opt_tls_cert_t *cert;
 
         do {
             status = apr_dir_read(&dirent, APR_FINFO_MIN | APR_FINFO_NAME, thedir);
@@ -180,15 +181,21 @@ static int add_ldap_certs(abts_case *tc)
             }
 
             if (strstr(dirent.name, ".der")) {
+                certs = apr_array_make(p, 1, sizeof(apr_ldap_opt_tls_cert_t));
+                cert = apr_array_push(certs);
+                memset(cert, 0, sizeof(*cert));
                 cert->type = APR_LDAP_CA_TYPE_DER;
                 cert->path = apr_pstrcat (p, DIRNAME, "/", dirent.name, NULL);
-                apr_ldap_set_option(p, NULL, APR_LDAP_OPT_TLS_CERT, (void *)cert, &result);
+                apr_ldap_set_option(p, NULL, APR_LDAP_OPT_TLS_CERT, certs, &result);
                 ABTS_TRUE(tc, result->rc == LDAP_SUCCESS);
             }
             if (strstr(dirent.name, ".b64")) {
+                certs = apr_array_make(p, 1, sizeof(apr_ldap_opt_tls_cert_t));
+                cert = apr_array_push(certs);
+                memset(cert, 0, sizeof(*cert));
                 cert->type = APR_LDAP_CA_TYPE_BASE64;
                 cert->path = apr_pstrcat (p, DIRNAME, "/", dirent.name, NULL);
-                apr_ldap_set_option(p, NULL, APR_LDAP_OPT_TLS_CERT, (void *)cert, &result);
+                apr_ldap_set_option(p, NULL, APR_LDAP_OPT_TLS_CERT, certs, &result);
                 ABTS_TRUE(tc, result->rc == LDAP_SUCCESS);
             }
 
@@ -395,8 +402,8 @@ static apr_status_t test_ldap_vlv_result_cb(apr_ldap_t *ldap,
 {
     char errbuf[128];
 
-    apr_ldap_control_t *sort = apr_hash_get(serverctrls, APR_LDAP_CONTROL_SORT_RESPONSE_OID, APR_HASH_KEY_STRING);
-    apr_ldap_control_t *vlv = apr_hash_get(serverctrls, APR_LDAP_CONTROL_VLV_RESPONSE_OID, APR_HASH_KEY_STRING);
+    apr_ldap_control_t *sort = serverctrls ? apr_hash_get(serverctrls, APR_LDAP_CONTROL_SORT_RESPONSE_OID, APR_HASH_KEY_STRING) : NULL;
+    apr_ldap_control_t *vlv = serverctrls ? apr_hash_get(serverctrls, APR_LDAP_CONTROL_VLV_RESPONSE_OID, APR_HASH_KEY_STRING) : NULL;
 
     /*
      * Step 30: vlv search result callback triggered, result is complete.
@@ -409,7 +416,7 @@ static apr_status_t test_ldap_vlv_result_cb(apr_ldap_t *ldap,
     }
 
     if (vlv) {
-        abts_log_message("apr_ldap_search() vlv control response: %s\n", apr_strerror(sort->c.vlvrs.result, errbuf, sizeof(errbuf)));
+        abts_log_message("apr_ldap_search() vlv control response: %s\n", apr_strerror(vlv->c.vlvrs.result, errbuf, sizeof(errbuf)));
     }
 
     if (APR_SUCCESS == status) {
@@ -1184,10 +1191,14 @@ static void test_ldap_connection(abts_case *tc, apr_pool_t *pool, apr_ldap_t *ld
 
 
     status = apr_ldap_option_get(pool, ldap, APR_LDAP_OPT_DESC, &opt, &err);
+    if (APR_ENOTIMPL == status) {
+        abts_log_message("APR_LDAP_OPT_DESC not supported by this LDAP SDK, skipping test\n");
+        return;
+    }
     ABTS_TRUE(tc, status == APR_SUCCESS);
     ABTS_ASSERT(tc, "failed to get descriptor", opt.socket != NULL);
 
-    status = apr_pollcb_create(&test.poll, 1, pool, APR_POLLSET_DEFAULT);
+    status = apr_pollcb_create(&test.poll, 1, pool, 0);
     if (APR_ENOTIMPL == status) {
         abts_log_message("apr_pollcb_create() not implemented on this platform, skipping test\n");
         return;
@@ -1456,10 +1467,14 @@ static void test_ldap_abandon(abts_case *tc, apr_pool_t *pool, apr_ldap_t *ldap)
     }
 
     status = apr_ldap_option_get(pool, ldap, APR_LDAP_OPT_DESC, &opt, &err);
+    if (APR_ENOTIMPL == status) {
+        abts_log_message("APR_LDAP_OPT_DESC not supported by this LDAP SDK, skipping test\n");
+        return;
+    }
     ABTS_TRUE(tc, status == APR_SUCCESS);
     ABTS_ASSERT(tc, "failed to get descriptor", opt.socket != NULL);
 
-    status = apr_pollcb_create(&test.poll, 1, pool, APR_POLLSET_DEFAULT);
+    status = apr_pollcb_create(&test.poll, 1, pool, 0);
     if (APR_ENOTIMPL == status) {
         abts_log_message("apr_pollcb_create() not implemented on this platform, skipping test\n");
         return;
@@ -1658,7 +1673,8 @@ static void test_ldap(abts_case *tc, void *data)
 
     apr_pool_create(&pool, p);
 
-    url = apr_psprintf(pool, "ldap://%s:%d", testldap, APR_LDAP_PORT);
+    url = strchr(testldap, ':') ? apr_psprintf(pool, "ldap://%s", testldap)
+                                : apr_psprintf(pool, "ldap://%s:%d", testldap, APR_LDAP_PORT);
     
     apr_ldap_initialise(pool, &ldap, &(err));
 
@@ -1695,7 +1711,8 @@ static void test_ldaps(abts_case *tc, void *data)
 
     apr_pool_create(&pool, p);
 
-    url = apr_psprintf(pool, "ldaps://%s:%d", testldaps, APR_LDAPS_PORT);
+    url = strchr(testldaps, ':') ? apr_psprintf(pool, "ldaps://%s", testldaps)
+                                 : apr_psprintf(pool, "ldaps://%s:%d", testldaps, APR_LDAPS_PORT);
 
     apr_ldap_initialise(pool, &ldap, &(err));
 
@@ -1773,7 +1790,8 @@ static void test_ldap_tls(abts_case *tc, void *data)
 
     opt.tls = APR_LDAP_TLS_STARTTLS;
 
-    url = apr_psprintf(pool, "ldap://%s:%d", testldap_tls, APR_LDAP_PORT);
+    url = strchr(testldap_tls, ':') ? apr_psprintf(pool, "ldap://%s", testldap_tls)
+                                    : apr_psprintf(pool, "ldap://%s:%d", testldap_tls, APR_LDAP_PORT);
 
     apr_ldap_initialise(pool, &ldap, &(err));
 
