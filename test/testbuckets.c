@@ -18,6 +18,7 @@
 #include "testutil.h"
 #include "apr_buckets.h"
 #include "apr_strings.h"
+#include "apr_version.h"
 
 static void test_create(abts_case *tc, void *data)
 {
@@ -763,7 +764,11 @@ static void test_xthread_replaced(abts_case *tc, void *data)
         apr_size_t flen;
         apr_off_t offset;
     } files[] = {
-        { 100, 0 }, { 10000, 0 }, { 10000, 100 }, { 100000, 0 }, { 100000, 100 }
+#if APR_VERSION_AT_LEAST(1,7,7)
+        /* Needs apr_mmap_create() to accept any offset */
+        { 10000, 100 }, { 100000, 100 },
+#endif
+        { 100, 0 }, { 10000, 0 }, { 100000, 0 }
     };
     int i;
 
