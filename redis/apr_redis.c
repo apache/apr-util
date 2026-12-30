@@ -119,6 +119,13 @@ struct apr_redis_conn_t
 #define RS_END "\r\n"
 #define RS_END_LEN (sizeof(RS_END)-1)
 
+#if APR_HAS_THREADS
+/* The key of the server pool's userdata for the maximum number of
+ * connections, which apr_redis_server_t has no field for
+ */
+#define RS_MAX_KEY "apr_redis_server_max"
+#endif
+
 static apr_status_t make_server_dead(apr_redis_t *rc,
                                      apr_redis_server_t *rs)
 {
@@ -233,23 +240,78 @@ APU_DECLARE(apr_redis_server_t *) apr_redis_find_server(apr_redis_t *rc,
     return NULL;
 }
 
+#if !APR_HAS_THREADS
+/* Forward declare rc_conn_construct */
+static apr_status_t
+rc_conn_construct(void **conn_, void *params, apr_pool_t *pool);
+#endif
+
 static apr_status_t rs_find_conn(apr_redis_server_t *rs,
                                  apr_redis_conn_t ** conn)
 {
     apr_status_t rv;
     apr_bucket_alloc_t *balloc;
     apr_bucket *e;
+#if APR_HAS_THREADS
+    apr_uint32_t i, max = 0;
+    void *data = NULL;
+#endif
+    int atreadeof;
 
 #if APR_HAS_THREADS
-    rv = apr_reslist_acquire(rs->conns, (void **) conn);
+    apr_pool_userdata_get(&data, RS_MAX_KEY, rs->p);
+    if (data) {
+        max = *(apr_uint32_t *)data;
+    }
+
+    /*
+     * In order to avoid an endless loop in case that a freshly connected
+     * socket is immediately closed by the remote side we limit this loop
+     * to the maximum number of connections in the reslist plus 1.
+     */
+    *conn = NULL;
+    for (i = 0; i <= max; i++) {
+        rv = apr_reslist_acquire(rs->conns, (void **) conn);
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+
+        atreadeof = 0;
+        rv = apr_socket_atreadeof((*conn)->sock, &atreadeof);
+        if (rv == APR_SUCCESS && !atreadeof) {
+            break;
+        }
+
+        /* The server may just have been restarted, try another one */
+        rv = apr_reslist_invalidate(rs->conns, *conn);
+        *conn = NULL;
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+    }
+    if (!*conn) {
+        return APR_EGENERAL;
+    }
 #else
     *conn = rs->conn;
+    if (*conn) {
+        atreadeof = 0;
+        rv = apr_socket_atreadeof((*conn)->sock, &atreadeof);
+        if (rv != APR_SUCCESS || atreadeof) {
+            rs->conn = NULL;
+            apr_pool_destroy((*conn)->p);
+            *conn = NULL;
+        }
+    }
+    if (!*conn) {
+        rv = rc_conn_construct((void **) conn, rs, rs->p);
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+        rs->conn = *conn;
+    }
     rv = APR_SUCCESS;
 #endif
-
-    if (rv != APR_SUCCESS) {
-        return rv;
-    }
 
     balloc = apr_bucket_alloc_create((*conn)->tp);
     (*conn)->bb = apr_brigade_create((*conn)->tp, balloc);
@@ -267,6 +329,8 @@ static apr_status_t rs_bad_conn(apr_redis_server_t *rs,
 #if APR_HAS_THREADS
     return apr_reslist_invalidate(rs->conns, conn);
 #else
+    rs->conn = NULL;
+    apr_pool_destroy(conn->p);
     return APR_SUCCESS;
 #endif
 }
@@ -468,6 +532,12 @@ APU_DECLARE(apr_status_t) apr_redis_server_create(apr_pool_t *p,
     }
 
     apr_reslist_cleanup_order_set(server->conns, APR_RESLIST_CLEANUP_FIRST);
+
+    rv = apr_pool_userdata_set(apr_pmemdup(np, &max, sizeof(max)),
+                               RS_MAX_KEY, NULL, np);
+    if (rv != APR_SUCCESS) {
+        return rv;
+    }
 #else
     rv = rc_conn_construct((void **) &(server->conn), server, np);
     if (rv != APR_SUCCESS) {
@@ -1145,11 +1215,13 @@ apr_redis_ping(apr_redis_server_t *rs)
     }
 
     rv = get_server_line(conn);
-    if (rv == APR_SUCCESS) {
-        /* we got *something*. Was it Redis? */
-        if (strncmp(conn->buffer, "+PONG", sizeof("+PONG")-1) != 0) {
-            rv = APR_EGENERAL;
-        }
+    if (rv != APR_SUCCESS) {
+        rs_bad_conn(rs, conn);
+        return rv;
+    }
+    /* we got *something*. Was it Redis? */
+    if (strncmp(conn->buffer, "+PONG", sizeof("+PONG")-1) != 0) {
+        rv = APR_EGENERAL;
     }
     rs_release_conn(rs, conn);
     return rv;
