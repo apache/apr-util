@@ -1,6 +1,9 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_bucket_alloc: Call the abort function of the bucket allocator's
+     pool when an allocation fails, as apr_palloc() does.  [Yann Ylavic]
+
   *) apr_redis: Replace the connections closed by the server.
      [Yann Ylavic]
 
