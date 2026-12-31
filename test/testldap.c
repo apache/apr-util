@@ -230,11 +230,43 @@ static void test_ldap_tls(abts_case *tc, void *data)
 
 #endif /* APR_HAS_LDAP */
 
+#if APR_HAS_LDAP
+static void test_ldap_reinit(abts_case *tc, void *data)
+{
+    apr_ldap_err_t *result;
+    apr_pool_t *pool;
+    apr_status_t rv;
+    int i;
+
+    /* Load and unload the module, with a root pool of its own, twice. This
+     * has to run before anything else loads it.
+     */
+    for (i = 0; i < 2; ++i) {
+        rv = apr_pool_create_unmanaged_ex(&pool, NULL, NULL);
+        ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
+
+        result = NULL;
+        rv = apr_ldap_info(pool, &result);
+        if (i == 0 && rv == -1) {
+            ABTS_NOT_IMPL(tc, "LDAP module not found");
+            apr_pool_destroy(pool);
+            return;
+        }
+        ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
+        ABTS_PTR_NOTNULL(tc, result);
+
+        apr_pool_destroy(pool);
+    }
+}
+#endif
+
 abts_suite *testldap(abts_suite *suite)
 {
 #if APR_HAS_LDAP
     apr_ldap_err_t *result = NULL;
     suite = ADD_SUITE(suite);
+
+    abts_run_test(suite, test_ldap_reinit, NULL);
 
     apr_ldap_ssl_init(p, NULL, 0, &result);
 

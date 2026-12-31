@@ -200,9 +200,38 @@ static void test_dbm(abts_case *tc, void *data)
     apr_dbm_close(db);
 }
 
+#if APU_HAVE_SDBM
+static void test_dbm_reinit(abts_case *tc, void *data)
+{
+    apr_dbm_t *db;
+    apr_pool_t *pool;
+    apr_status_t rv;
+    int i;
+
+    /* Initialize and terminate, with a root pool of its own, twice. This
+     * has to run before anything else initializes the DBM layer.
+     */
+    for (i = 0; i < 2; ++i) {
+        rv = apr_pool_create_unmanaged_ex(&pool, NULL, NULL);
+        ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
+
+        rv = apr_dbm_open_ex(&db, "sdbm", "data/test-reinit",
+                             APR_DBM_RWCREATE, APR_OS_DEFAULT, pool);
+        ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
+        apr_dbm_close(db);
+
+        apr_pool_destroy(pool);
+    }
+}
+#endif
+
 abts_suite *testdbm(abts_suite *suite)
 {
     suite = ADD_SUITE(suite);
+
+#if APU_HAVE_SDBM
+    abts_run_test(suite, test_dbm_reinit, NULL);
+#endif
 
 #if APU_HAVE_GDBM
     abts_run_test(suite, test_dbm, "gdbm");

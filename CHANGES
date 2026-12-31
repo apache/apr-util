@@ -1,6 +1,9 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_dbd, apr_dbm, apr_ldap: Fix a crash when initializing again after
+     termination.  [Yann Ylavic]
+
   *) Build: Compile and link apr-util, its modules and its tests with the
      CFLAGS, CPPFLAGS, LDFLAGS and LIBS given to its configure as well as
      those of the APR it builds against.  [Yann Ylavic]

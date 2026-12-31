@@ -31,10 +31,19 @@
 
 static struct apr__ldap_dso_fntable *lfn = NULL;
 
+static apr_status_t ldap_term(void *ptr)
+{
+    /* set statics to NULL so the module can be loaded again */
+    lfn = NULL;
+
+    return APR_SUCCESS;
+}
+
 static apr_status_t load_ldap(apr_pool_t *pool)
 {
     char *modname;
     apr_dso_handle_sym_t symbol;
+    apr_pool_t *parent;
     apr_status_t rv;
 
     /* deprecate in 2.0 - permit implicit initialization */
@@ -51,8 +60,17 @@ static apr_status_t load_ldap(apr_pool_t *pool)
     modname = "apr_ldap-" APU_STRINGIFY(APU_MAJOR_VERSION) ".so";
 #endif
     rv = apu_dso_load(NULL, &symbol, modname, "apr__ldap_fns", pool);
-    if (rv == APR_SUCCESS) {
+    if (rv == APR_SUCCESS || rv == APR_EINIT) { /* APR_EINIT: loaded already */
+        /* Top level pool scope, as apu_dso_init() */
+        for (parent = apr_pool_parent_get(pool);
+             parent && parent != pool;
+             parent = apr_pool_parent_get(pool))
+            pool = parent;
+
         lfn = symbol;
+        apr_pool_cleanup_register(pool, NULL, ldap_term,
+                                  apr_pool_cleanup_null);
+        rv = APR_SUCCESS;
     }
     apu_dso_mutex_unlock();
 
