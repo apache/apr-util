@@ -1,10 +1,6 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.7.0
 
-  *) Build: Compile and link apr-util, its modules and its tests with the
-     CFLAGS, CPPFLAGS, LDFLAGS and LIBS given to its configure as well as
-     those of the APR it builds against.  [Yann Ylavic]
-
   *) apr_crypto_openssl: Re-key the ChaCha20 PRNG stream with a zero IV rather
      than NULL, which keeps the previous key's counter (advanced by a partial
      block since OpenSSL 3.6) and made the PRNG's output depend on the OpenSSL
@@ -21,16 +17,6 @@ Changes with APR-util 1.7.0
      authority has no port, as it already did for an empty port ("host:").
      [Yann Ylavic]
 
-  *) apr_buckets: Don't mmap() FILE buckets of up to 64 KiB, read them
-     instead, which scales better with threads.  PR 70415.
-     [Michael Tautschnig <tautschn amazon.com>,
-      Norbert Manthey <nmanthey amazon.de>]
-
-  *) apr_buckets: apr_bucket_alloc_destroy() no longer reads the bucket
-     allocator after giving its memory back, which was a read of freed
-     memory when the allocator returned that memory to the system
-     (apr_allocator_max_free_set()).  [Ben Laurie]
-
   *) apr_ldap: Add Microsoft LDAP SDK support. [Graham Leggett]
 
   *) apr_ldap: Add APR_LDAP_OPT_TLS_URIS and APR_LDAP_OPT_TLS_CACERTURIS,
@@ -43,9 +29,6 @@ Changes with APR-util 1.7.0
      RFC6874. PR69754. [Jens Finkhaeuser <jens@finkhaeuser.de>, Ruediger Pluem]
 
   *) apr_ldap: Add support for z/OS. [Eric Covener]
-
-  *) apr_ldap: Fix the switching on and off of LDAP_OPT_SSL in the
-     Microsoft LDAP SDK. [Ivan Zhakov]
 
   *) apr_crypto_openssl: Add provider support on OpenSSL3+.
      [Graham Leggett]
@@ -65,14 +48,6 @@ Changes with APR-util 1.7.0
 
   *) apr_buffer: Add the apr_buffer API. [Graham Leggett]
 
-  *) apr_memcache: Check sockets from connection pool before using them and try
-     to reconnect them if they are not usable any longer.[Ruediger Pluem]
-
-  *) apr_crypto_openssl: Compatibility with OpenSSL 3.  [Yann Ylavic]
-
-  *) configure: Fix configure for compilers which don't accept implicit
-     "int".  PR 66396.  [Florian Weimer <fweimer redhat.com>]
-
   *) apr_brigades: Add apr_brigade_split_boundary(), allowing us to split
      brigades on boundaries of arbitrary length. [Graham Leggett]
 
@@ -85,28 +60,18 @@ Changes with APR-util 1.7.0
 
   *) Add the ability to cross compile APR-Util. [Graham Leggett]
 
-  *) Teach configure how to find and build against MariaDB 10.2. PR 61517
-     [Kris Karas <bugs-a17 moonlit-rail.com>]
-
-  *) apr_crypto_commoncrypto: Remove stray reference to -lcrypto that
-     prevented commoncrypto being enabled. [Graham Leggett]
-
-  *) Add --tag=CC to libtool invocations. PR 62640. [Michael Osipov]
-
   *) apr_crypto_openssl: Remove unused link to the ssl library.
      [Graham Leggett]
-
-  *) apu_dso_init: Fix pool lifetime and introduce a reference count.
-     apu_dso_init() can now be called more than once (from multiple
-     modules) and from unrelated pools (usually seen in unit tests).
-     [Graham Leggett]
-
-  *) apr_crypto_openssl: use OPENSSL_init_crypto() to initialise OpenSSL
-     on versions 1.1+. [Graham Leggett]
 
   *) apr_jose: Add support for encoding and decoding of JSON Object
      Signing and Encryption messages as per RFC7515, RFC7516, RFC7517
      and RFC7519. [Graham Leggett]
+
+  *) apr_xml: Support libxml2 as an alternative XML parser to expat.
+     [Nick Kew]
+
+  *) Pass details of module loading errors back to the caller through the
+     apu_err_t structure. [Graham Leggett]
 
   *) Add apr_errprintf() as a convenience function to create and
      populate apu_err_t. [Graham Leggett]
