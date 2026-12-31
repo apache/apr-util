@@ -7,9 +7,6 @@ on:
   pull_request:
     branches: [ "1.7.x", "1.6.x" ]
 
-env:
-  MARGS: "-j2"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -19,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        apr-version: [1.6.x, 1.7.x, 1.8.x]
+        apr-version: [1.7.x, 1.8.x]
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-22.04-arm]
         include: 
           - name: APR 1.7.x maintainer-mode
@@ -61,6 +58,64 @@ jobs:
             notest-cflags: -Werror
             os: ubuntu-latest
             packages: libdb5.3-dev libldap-dev libsasl2-dev
+          - name: Pool-debug, maintainer-mode
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug --enable-maintainer-mode
+            config-output: APU_HAVE_SDBM
+            notest-cflags: -Werror
+            os: ubuntu-latest
+          - name: ASan, pool-debug
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug
+            # w/o ODBC since DSO unload leaks memory and fails the tests
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=address -fno-sanitize-recover=address
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libexpat1-dev
+            os: ubuntu-latest
+          - name: ASan, pool-debug (arm64)
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug
+            # w/o ODBC since DSO unload leaks memory and fails the tests
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=address -fno-sanitize-recover=address
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libexpat1-dev
+            os: ubuntu-24.04-arm
+          - name: UBSan
+            apr-version: 1.7.x
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=undefined -fno-sanitize-recover=undefined
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libexpat1-dev
+            os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     env:
       NOTEST_CFLAGS: ${{ matrix.notest-cflags }}
@@ -82,7 +137,7 @@ jobs:
       run: |
         ./buildconf
         ./configure ${{ matrix.apr-config }} --prefix=/tmp/apr-root
-        make $MARGS
+        make -j"$(nproc)"
         make install
     - name: buildconf
       run: ./buildconf --with-apr=./apr
@@ -91,9 +146,21 @@ jobs:
     - if: ${{ matrix.config-output != '' }}
       name: check for expected configure output ${{ matrix.config-output }}
       run: for var in ${{ matrix.config-output }}; do grep "^#define *${var} *1" include/apu.h; done
+    - if: ${{ matrix.os == 'ubuntu-24.04' }}
+      name: compile the headers as C++
+      run: |
+        for cxx in g++ clang++; do
+          command -v $cxx >/dev/null || continue
+          for std in c++98 c++11 c++20; do
+            echo "$cxx -std=$std"
+            $cxx -std=$std -Wall -Wextra -Wshadow -pedantic -Werror \
+                 -fsyntax-only -Iinclude -I/tmp/apr-root/include/apr-1 \
+                 test/testcxx.cpp
+          done
+        done
     - name: make
-      run: make $MARGS
+      run: make -j"$(nproc)"
     - name: install
       run: make install
     - name: check
-      run: make check
+      run: make -C test -j"$(nproc)" && make check

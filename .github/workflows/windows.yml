@@ -2,10 +2,10 @@ name: Windows
 
 on:
   push:
-    branches: [ "1.7.x" ]
+    branches: [ "1.6.x" ]
     tags: [ "*" ]
   pull_request:
-    branches: [ "1.7.x" ]
+    branches: [ "1.6.x" ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -22,8 +22,6 @@ jobs:
             arch: x64
             build-type: Debug
             generator: Ninja
-            build-shared: ON
-            dso-build: ON
             packages: expat
           - name: Default x86
             os: windows-latest
@@ -31,29 +29,6 @@ jobs:
             arch: x86
             build-type: Debug
             generator: Ninja
-            build-shared: ON
-            dso-build: ON
-            packages: expat
-          - name: Use Libxml2
-            os: windows-latest
-            triplet: x64-windows
-            arch: x64
-            build-type: Debug
-            generator: Ninja
-            build-shared: ON
-            dso-build: ON
-            packages: libxml2
-            config: >-
-              -DAPU_USE_EXPAT=OFF
-              -DAPU_USE_LIBXML2=ON
-          - name: Shared (no DSO)
-            os: windows-latest
-            triplet: x64-windows
-            arch: x64
-            build-type: Debug
-            generator: Ninja
-            build-shared: ON
-            dso-build: OFF
             packages: expat
           - name: Minimal
             os: windows-latest
@@ -61,50 +36,19 @@ jobs:
             arch: x64
             build-type: Debug
             generator: Ninja
-            build-shared: ON
-            dso-build: OFF
             packages: expat
             config: >-
               -DAPU_HAVE_ODBC=OFF
-              -DAPU_HAVE_SQLITE3=OFF
-              -DAPU_HAVE_CRYPTO=OFF
-          - name: ODBC + SQLITE3 + PGSQL + CRYPTO + ICONV
+              -DAPR_HAS_LDAP=OFF
+          - name: Crypto
             os: windows-latest
             triplet: x64-windows
             arch: x64
             build-type: Debug
             generator: Ninja
-            build-shared: ON
-            dso-build: OFF
-            packages: expat sqlite3 openssl libpq libiconv
+            packages: expat openssl
             config: >-
-              -DAPU_HAVE_ODBC=ON
-              -DAPU_HAVE_SQLITE3=ON
-              -DAPU_HAVE_PGSQL=ON
               -DAPU_HAVE_CRYPTO=ON
-              -DAPU_HAVE_ICONV=ON
-          - name: LDAP
-            os: windows-latest
-            triplet: x64-windows
-            arch: x64
-            build-type: Debug
-            generator: Ninja
-            build-shared: ON
-            dso-build: OFF
-            packages: expat
-            config: >-
-              -DAPR_HAS_LDAP=ON
-              -DAPU_HAVE_SQLITE3=OFF
-              -DAPU_HAVE_CRYPTO=OFF
-          - name: Static
-            os: windows-latest
-            triplet: x64-windows-static
-            arch: x64
-            build-type: Debug
-            generator: Ninja
-            build-shared: OFF
-            dso-build: OFF
-            packages: expat
       fail-fast: false
 
     name: ${{ matrix.name }}
@@ -176,9 +120,7 @@ jobs:
           -B ${{github.workspace}}/apu/build ^
           -S ${{github.workspace}}/apu ^
           -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} ^
-          -DBUILD_SHARED_LIBS=${{ matrix.build-shared }} ^
-          -DAPU_DSO_BUILD=${{ matrix.dso-build }} ^
-          -DAPU_BUILD_TEST=ON ^
+          -DAPR_BUILD_TESTAPR=ON ^
           -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
           -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install ^
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} ^
@@ -194,7 +136,11 @@ jobs:
       working-directory: ${{github.workspace}}/apu/build
       # Execute tests defined by the CMake configuration.
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest -C ${{ matrix.build-type }} --output-on-failure
+      # The tests need APR's DLL, installed above.
+      shell: cmd
+      run: |
+        set "PATH=${{ github.workspace }}\install\bin;%PATH%"
+        ctest -C ${{ matrix.build-type }} --output-on-failure --no-tests=error
 
     - name: Install
       run: cmake --install ${{github.workspace}}/apu/build --config ${{ matrix.build-type }}
