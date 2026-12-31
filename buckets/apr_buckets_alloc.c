@@ -168,6 +168,10 @@ APU_DECLARE_NONSTD(void *) apr_bucket_alloc(apr_size_t size,
     char *endp;
 
     size += SIZEOF_NODE_HEADER_T;
+    if (size < SIZEOF_NODE_HEADER_T) {
+        alloc_failed(list);
+        return NULL;
+    }
     if (size <= SMALL_NODE_SIZE) {
         if (list->freelist) {
             node = list->freelist;
