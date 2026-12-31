@@ -229,6 +229,9 @@ APU_DECLARE(apr_memcache_server_t *) apr_memcache_find_server(apr_memcache_t *mc
     return NULL;
 }
 
+static apr_status_t ms_release_conn(apr_memcache_server_t *ms,
+                                    apr_memcache_conn_t *conn);
+
 #if !APR_HAS_THREADS
 /* Forward declare mc_conn_construct */
 static apr_status_t
@@ -306,6 +309,12 @@ static apr_status_t ms_find_conn(apr_memcache_server_t *ms, apr_memcache_conn_t 
     (*conn)->tb = apr_brigade_create((*conn)->tp, balloc);
 
     e = apr_bucket_socket_create((*conn)->sock, balloc);
+    if (!e) {
+        /* The connection is sound, give it back. */
+        ms_release_conn(ms, *conn);
+        *conn = NULL;
+        return APR_ENOMEM;
+    }
     APR_BRIGADE_INSERT_TAIL((*conn)->bb, e);
 
     return rv;
