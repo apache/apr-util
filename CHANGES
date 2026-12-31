@@ -1,6 +1,9 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_ldap: Fix the switching on and off of LDAP_OPT_SSL in the
+     Microsoft LDAP SDK. [Ivan Zhakov]
+
   *) apr_buckets: apr_bucket_setaside() on a FILE bucket now always uses the
      given pool to reopen or mmap() the file later, rather than keeping an
      ancestor of it, which could race between threads.  [Yann Ylavic]
