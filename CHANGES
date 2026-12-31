@@ -1,6 +1,10 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_buckets: apr_bucket_setaside() on a FILE bucket now always uses the
+     given pool to reopen or mmap() the file later, rather than keeping an
+     ancestor of it, which could race between threads.  [Yann Ylavic]
+
   *) apu_dso_init: Fix pool lifetime and introduce a reference count.
      apu_dso_init() can now be called more than once (from multiple
      modules) and from unrelated pools (usually seen in unit tests).
