@@ -55,7 +55,7 @@ DECLARE_TEST_PARAMS(latin2, latin1, 1);
 DECLARE_TEST_PARAMS(utf8, utf7, 1);
 /* NOTE: The system libiconv on macOS has a bug in the UTF-7 to UTF-8
  *       conversion that leaves the trailing '-' in the translated
- *       string, causing this test to fail. */
+ *       string, so this test is skipped there. */
 DECLARE_TEST_PARAMS(utf7, utf8, 1);
 #undef DECLARE_TEST_PARAMS
 
@@ -133,6 +133,11 @@ static void test_transformation(abts_case *tc, void *data)
         && !is_transform_supported(tc, params->cs1, params->cs2, p)) {
         return;
     }
+#if defined(__APPLE__)
+    if (params == &test_params_utf7_utf8) {
+        return; /* macOS' libiconv leaves UTF-7's trailing '-' */
+    }
+#endif
 
     rv = apr_xlate_open(&convset, params->cs2, params->cs1, p);
     ABTS_INT_EQUAL(tc, APR_SUCCESS, rv);
