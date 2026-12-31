@@ -34,6 +34,31 @@ static apr_status_t brigade_cleanup(void *data)
     return apr_brigade_cleanup(data);
 }
 
+/* Delete the buckets added to the brigade after "last". */
+static void brigade_delete_after(apr_bucket_brigade *b, apr_bucket *last)
+{
+    while (APR_BRIGADE_LAST(b) != last) {
+        apr_bucket_delete(APR_BRIGADE_LAST(b));
+    }
+}
+
+/* A HEAP bucket of APR_BUCKET_BUFF_SIZE to write into, not inserted. */
+static apr_bucket *brigade_buffer_create(apr_bucket_alloc_t *list)
+{
+    apr_bucket *e;
+    char *buf;
+
+    buf = apr_bucket_alloc(APR_BUCKET_BUFF_SIZE, list);
+    if (!buf) {
+        return NULL;
+    }
+    e = apr_bucket_heap_create(buf, APR_BUCKET_BUFF_SIZE, apr_bucket_free, list);
+    if (!e) {
+        apr_bucket_free(buf);
+    }
+    return e;
+}
+
 APU_DECLARE(apr_status_t) apr_brigade_cleanup(void *data)
 {
     apr_bucket_brigade *b = data;
@@ -156,7 +181,7 @@ APU_DECLARE(apr_status_t) apr_brigade_partition(apr_bucket_brigade *b,
              * First try to split the bucket natively... */
             if ((rv = apr_bucket_split(e, (apr_size_t)point64)) 
                     != APR_ENOTIMPL) {
-                *after_point = APR_BUCKET_NEXT(e);
+                *after_point = APR_STATUS_IS_ENOMEM(rv) ? e : APR_BUCKET_NEXT(e);
                 return rv;
             }
 
@@ -173,7 +198,7 @@ APU_DECLARE(apr_status_t) apr_brigade_partition(apr_bucket_brigade *b,
              * if it was, the length would have been adjusted appropriately */
             if (point64 < (apr_uint64_t)e->length) {
                 rv = apr_bucket_split(e, (apr_size_t)point64);
-                *after_point = APR_BUCKET_NEXT(e);
+                *after_point = APR_STATUS_IS_ENOMEM(rv) ? e : APR_BUCKET_NEXT(e);
                 return rv;
             }
         }
@@ -276,7 +301,10 @@ APU_DECLARE(apr_status_t) apr_brigade_pflatten(apr_bucket_brigade *bb,
     apr_size_t total;
     apr_status_t rv;
 
-    apr_brigade_length(bb, 1, &actual);
+    rv = apr_brigade_length(bb, 1, &actual);
+    if (APR_STATUS_IS_ENOMEM(rv)) {
+        return rv;
+    }
     
     /* XXX: This is dangerous beyond belief.  At least in the
      * apr_brigade_flatten case, the user explicitly stated their
@@ -292,6 +320,9 @@ APU_DECLARE(apr_status_t) apr_brigade_pflatten(apr_bucket_brigade *bb,
     total = (apr_size_t)actual;
 
     *c = apr_palloc(pool, total);
+    if (!*c) {
+        return APR_ENOMEM;
+    }
     
     rv = apr_brigade_flatten(bb, *c, &total);
 
@@ -331,15 +362,18 @@ APU_DECLARE(apr_status_t) apr_brigade_split_line(apr_bucket_brigade *bbOut,
                 apr_size_t linelen = pos - str + 1;
                 /* Split if the LF is not the last character in the bucket. */
                 if (linelen < len) {
-                    apr_bucket_split(e, linelen);
+                    rv = apr_bucket_split(e, linelen);
+                    if (APR_STATUS_IS_ENOMEM(rv)) {
+                        return rv;
+                    }
                 }
                 APR_BUCKET_REMOVE(e);
                 APR_BRIGADE_INSERT_TAIL(bbOut, e);
                 return APR_SUCCESS;
             }
         }
-        APR_BUCKET_REMOVE(e);
         if (APR_BUCKET_IS_METADATA(e) || len > APR_BUCKET_BUFF_SIZE/4) {
+            APR_BUCKET_REMOVE(e);
             APR_BRIGADE_INSERT_TAIL(bbOut, e);
         }
         else {
@@ -349,7 +383,7 @@ APU_DECLARE(apr_status_t) apr_brigade_split_line(apr_bucket_brigade *bbOut,
                     return rv;
                 }
             }
-            apr_bucket_destroy(e);
+            apr_bucket_delete(e);
         }
         readbytes += len;
         /* We didn't find an APR_ASCII_LF within the maximum line length. */
@@ -467,7 +501,10 @@ APU_DECLARE(apr_status_t) apr_brigade_split_boundary(apr_bucket_brigade *bbOut,
                 /* everything up to the boundary */
                 if (off) {
 
-                    apr_bucket_split(e, off);
+                    rv = apr_bucket_split(e, off);
+                    if (APR_STATUS_IS_ENOMEM(rv)) {
+                        return rv;
+                    }
                     APR_BUCKET_REMOVE(e);
                     APR_BRIGADE_INSERT_TAIL(bbOut, e);
 
@@ -475,7 +512,10 @@ APU_DECLARE(apr_status_t) apr_brigade_split_boundary(apr_bucket_brigade *bbOut,
                 }
 
                 /* cut out the boundary */
-                apr_bucket_split(e, boundary_len);
+                rv = apr_bucket_split(e, boundary_len);
+                if (APR_STATUS_IS_ENOMEM(rv)) {
+                    return rv;
+                }
                 apr_bucket_delete(e);
 
                 return APR_SUCCESS;
@@ -490,7 +530,10 @@ APU_DECLARE(apr_status_t) apr_brigade_split_boundary(apr_bucket_brigade *bbOut,
 
                     if (off) {
 
-                        apr_bucket_split(e, off);
+                        rv = apr_bucket_split(e, off);
+                        if (APR_STATUS_IS_ENOMEM(rv)) {
+                            return rv;
+                        }
                         APR_BUCKET_REMOVE(e);
                         APR_BRIGADE_INSERT_TAIL(bbOut, e);
                         ignore = 0;
@@ -535,7 +578,10 @@ APU_DECLARE(apr_status_t) apr_brigade_split_boundary(apr_bucket_brigade *bbOut,
 
                     if (off) {
 
-                        apr_bucket_split(e, off);
+                        rv = apr_bucket_split(e, off);
+                        if (APR_STATUS_IS_ENOMEM(rv)) {
+                            return rv;
+                        }
                         APR_BUCKET_REMOVE(e);
                         APR_BRIGADE_INSERT_TAIL(bbOut, e);
                         ignore = 0;
@@ -600,7 +646,10 @@ skip:
                 }
 
                 /* a match! remove the boundary and return */
-                apr_bucket_split(next, off);
+                rv = apr_bucket_split(next, off);
+                if (APR_STATUS_IS_ENOMEM(rv)) {
+                    return rv;
+                }
 
                 e = APR_BUCKET_NEXT(next);
 
@@ -766,11 +815,17 @@ APU_DECLARE(apr_status_t) apr_brigade_write(apr_bucket_brigade *b,
          * to buffer.  In either case, we should flush.  */
         if (flush) {
             e = apr_bucket_transient_create(str, nbyte, b->bucket_alloc);
+            if (!e) {
+                return APR_ENOMEM;
+            }
             APR_BRIGADE_INSERT_TAIL(b, e);
             return flush(b, ctx);
         }
         else {
             e = apr_bucket_heap_create(str, nbyte, NULL, b->bucket_alloc);
+            if (!e) {
+                return APR_ENOMEM;
+            }
             APR_BRIGADE_INSERT_TAIL(b, e);
             return APR_SUCCESS;
         }
@@ -778,9 +833,11 @@ APU_DECLARE(apr_status_t) apr_brigade_write(apr_bucket_brigade *b,
     else if (!buf) {
         /* we don't have a buffer, but the data is small enough
          * that we don't mind making a new buffer */
-        buf = apr_bucket_alloc(APR_BUCKET_BUFF_SIZE, b->bucket_alloc);
-        e = apr_bucket_heap_create(buf, APR_BUCKET_BUFF_SIZE,
-                                   apr_bucket_free, b->bucket_alloc);
+        e = brigade_buffer_create(b->bucket_alloc);
+        if (!e) {
+            return APR_ENOMEM;
+        }
+        buf = ((apr_bucket_heap *)(e->data))->base;
         APR_BRIGADE_INSERT_TAIL(b, e);
         e->length = 0;   /* We are writing into the brigade, and
                           * allocating more memory than we need.  This
@@ -804,6 +861,7 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
                                              apr_size_t nvec)
 {
     apr_bucket *e;
+    apr_bucket *next = NULL;
     apr_size_t total_len;
     apr_size_t i;
     char *buf;
@@ -819,11 +877,17 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
      * the iovec to transient buckets rather than copying.
      */
     if (total_len > APR_BUCKET_BUFF_SIZE) {
+        apr_bucket *last = APR_BRIGADE_LAST(b);
+
         if (flush) {
             for (i = 0; i < nvec; i++) {
                 e = apr_bucket_transient_create(vec[i].iov_base,
                                                 vec[i].iov_len,
                                                 b->bucket_alloc);
+                if (!e) {
+                    brigade_delete_after(b, last);
+                    return APR_ENOMEM;
+                }
                 APR_BRIGADE_INSERT_TAIL(b, e);
             }
             return flush(b, ctx);
@@ -833,6 +897,10 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
                 e = apr_bucket_heap_create((const char *) vec[i].iov_base,
                                            vec[i].iov_len, NULL,
                                            b->bucket_alloc);
+                if (!e) {
+                    brigade_delete_after(b, last);
+                    return APR_ENOMEM;
+                }
                 APR_BRIGADE_INSERT_TAIL(b, e);
             }
             return APR_SUCCESS;
@@ -871,6 +939,12 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
              * so we'll need only one additional bucket.
              */
             const char *start_buf = buf;
+
+            /* Allocate the additional bucket before changing anything. */
+            next = brigade_buffer_create(b->bucket_alloc);
+            if (!next) {
+                return APR_ENOMEM;
+            }
             for (; i < nvec; i++) {
                 apr_size_t len = vec[i].iov_len;
                 if (len > remaining) {
@@ -886,6 +960,7 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
             if (flush) {
                 apr_status_t rv = flush(b, ctx);
                 if (rv != APR_SUCCESS) {
+                    apr_bucket_destroy(next);
                     return rv;
                 }
             }
@@ -904,16 +979,20 @@ APU_DECLARE(apr_status_t) apr_brigade_writev(apr_bucket_brigade *b,
      * The checks above ensure that the amount of data to be
      * written here is no larger than APR_BUCKET_BUFF_SIZE.
      */
-    buf = apr_bucket_alloc(APR_BUCKET_BUFF_SIZE, b->bucket_alloc);
-    e = apr_bucket_heap_create(buf, APR_BUCKET_BUFF_SIZE,
-                               apr_bucket_free, b->bucket_alloc);
+    if (!next) {
+        next = brigade_buffer_create(b->bucket_alloc);
+        if (!next) {
+            return APR_ENOMEM;
+        }
+    }
+    buf = ((apr_bucket_heap *)(next->data))->base;
     for (; i < nvec; i++) {
         apr_size_t len = vec[i].iov_len;
         memcpy(buf, (const void *) vec[i].iov_base, len);
         buf += len;
     }
-    e->length = total_len;
-    APR_BRIGADE_INSERT_TAIL(b, e);
+    next->length = total_len;
+    APR_BRIGADE_INSERT_TAIL(b, next);
 
     return APR_SUCCESS;
 }
@@ -960,6 +1039,8 @@ struct brigade_vprintf_data_t {
     void *ctx;
 
     char *cbuff; /* buffer to flush from */
+
+    apr_status_t rv; /* of the last flush */
 };
 
 static apr_status_t brigade_flush(apr_vformatter_buff_t *buff)
@@ -976,6 +1057,7 @@ static apr_status_t brigade_flush(apr_vformatter_buff_t *buff)
     res = apr_brigade_write(vd->b, *vd->flusher, vd->ctx, vd->cbuff,
                           APR_BUCKET_BUFF_SIZE);
 
+    vd->rv = res;
     if(res != APR_SUCCESS) {
       return -1;
     }
@@ -1002,11 +1084,12 @@ APU_DECLARE(apr_status_t) apr_brigade_vprintf(apr_bucket_brigade *b,
     vd.flusher = &flush;
     vd.ctx = ctx;
     vd.cbuff = buf;
+    vd.rv = APR_SUCCESS;
 
     written = apr_vformatter(brigade_flush, &vd.vbuff, fmt, va);
 
     if (written == -1) {
-      return -1;
+      return APR_STATUS_IS_ENOMEM(vd.rv) ? vd.rv : -1;
     }
 
     /* write out what remains in the buffer */
@@ -1023,6 +1106,7 @@ APU_DECLARE(apr_bucket *) apr_brigade_insert_file(apr_bucket_brigade *bb,
                                                   apr_pool_t *p)
 {
     apr_bucket *e;
+    apr_bucket *last = APR_BRIGADE_LAST(bb);
 
     if (sizeof(apr_off_t) == sizeof(apr_size_t) || length < MAX_BUCKET_SIZE) {
         e = apr_bucket_file_create(f, start, (apr_size_t)length, p, 
@@ -1032,10 +1116,17 @@ APU_DECLARE(apr_bucket *) apr_brigade_insert_file(apr_bucket_brigade *bb,
         /* Several buckets are needed. */        
         e = apr_bucket_file_create(f, start, MAX_BUCKET_SIZE, p, 
                                    bb->bucket_alloc);
+        if (!e) {
+            return NULL;
+        }
 
         while (length > MAX_BUCKET_SIZE) {
             apr_bucket *ce;
-            apr_bucket_copy(e, &ce);
+            if (apr_bucket_copy(e, &ce) != APR_SUCCESS) {
+                brigade_delete_after(bb, last);
+                apr_bucket_destroy(e);
+                return NULL;
+            }
             APR_BRIGADE_INSERT_TAIL(bb, ce);
             e->start += MAX_BUCKET_SIZE;
             length -= MAX_BUCKET_SIZE;
@@ -1043,6 +1134,9 @@ APU_DECLARE(apr_bucket *) apr_brigade_insert_file(apr_bucket_brigade *bb,
         e->length = (apr_size_t)length; /* Resize just the last bucket */
     }
     
+    if (!e) {
+        return NULL;
+    }
     APR_BRIGADE_INSERT_TAIL(bb, e);
     return e;
 }

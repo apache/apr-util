@@ -147,8 +147,10 @@ static apr_status_t lob_bucket_read(apr_bucket *e, const char **str,
     apr_size_t blength = e->length;  /* bytes remaining in file past offset */
     apr_off_t boffset = e->start;
     MYSQL_BIND *bind = &res->bind[col];
+    void *buf;
 
     *str = NULL;  /* in case we die prematurely */
+    *len = 0;
 
     /* fetch from offset if not at the beginning */
     if (boffset > 0) {
@@ -159,23 +161,42 @@ static apr_status_t lob_bucket_read(apr_bucket *e, const char **str,
         }
     }
     blength -= blength > bind->buffer_length ? bind->buffer_length : blength;
+
+    /* allocate new buffer, since we'll use this one for the bucket */
+    buf = apr_palloc(res->pool, bind->buffer_length);
+    if (!buf) {
+        return APR_ENOMEM;
+    }
+
+    /* The bucket for the rest, allocated before the current one is changed. */
+    if (blength > 0) {
+        b = apr_bucket_alloc(sizeof(*b), e->list);
+        if (!b) {
+            return APR_ENOMEM;
+        }
+    }
     *len = e->length - blength;
     *str = bind->buffer;
-
-    /* allocate new buffer, since we used this one for the bucket */
-    bind->buffer = apr_palloc(res->pool, bind->buffer_length);
 
     /*
      * Change the current bucket to refer to what we read,
      * even if we read nothing because we hit EOF.
      */
-    apr_bucket_pool_make(e, *str, *len, res->pool);
+    if (!apr_bucket_pool_make(e, *str, *len, res->pool)) {
+        if (b) {
+            apr_bucket_free(b);
+        }
+        *str = NULL;
+        *len = 0;
+        return APR_ENOMEM;
+    }
+
+    bind->buffer = buf;
 
     /* If we have more to read from the field, then create another bucket */
-    if (blength > 0) {
+    if (b) {
         /* for efficiency, we can just build a new apr_bucket struct
          * to wrap around the existing LOB bucket */
-        b = apr_bucket_alloc(sizeof(*b), e->list);
         b->start  = boffset + *len;
         b->length = blength;
         b->data   = a;
@@ -199,6 +220,9 @@ static apr_bucket *apr_bucket_lob_make(apr_bucket *b,
     apr_bucket_lob *f;
 
     f = apr_bucket_alloc(sizeof(*f), b->list);
+    if (!f) {
+        return NULL;
+    }
     f->row = row;
     f->col = col;
     f->readpool = p;
@@ -216,10 +240,17 @@ static apr_bucket *apr_bucket_lob_create(const apr_dbd_row_t *row, int col,
 {
     apr_bucket *b = apr_bucket_alloc(sizeof(*b), list);
 
+    if (!b) {
+        return NULL;
+    }
     APR_BUCKET_INIT(b);
     b->free = apr_bucket_free;
     b->list = list;
-    return apr_bucket_lob_make(b, row, col, offset, len, p);
+    if (!apr_bucket_lob_make(b, row, col, offset, len, p)) {
+        apr_bucket_free(b);
+        return NULL;
+    }
+    return b;
 }
 
 static apr_status_t free_result(void *data)
@@ -456,6 +487,9 @@ static apr_status_t dbd_mysql_datum_get(const apr_dbd_row_t *row, int n,
 
             e = apr_bucket_lob_create(row, n, 0, len,
                                       row->res->pool, b->bucket_alloc);
+            if (!e) {
+                return APR_ENOMEM;
+            }
             APR_BRIGADE_INSERT_TAIL(b, e);
             }
             break;
@@ -525,6 +559,9 @@ static apr_status_t dbd_mysql_datum_get(const apr_dbd_row_t *row, int n,
 
             e = apr_bucket_pool_create(row->row[n], row->len[n],
                                        row->res->pool, b->bucket_alloc);
+            if (!e) {
+                return APR_ENOMEM;
+            }
             APR_BRIGADE_INSERT_TAIL(b, e);
             }
             break;
