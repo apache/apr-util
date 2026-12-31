@@ -1,6 +1,9 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) build: Correctly use AC_PATH_TOOL to support cross compilation.
+     PR 56866.  [Timothy Gu <timothygu99 gmail.com>]
+
   *) apr_uri_parse, apr_uri_parse_hostinfo: Reject a port with anything but
      digits or above 65535, and anything but a port after the "]" of a
      literal IPv6 address.  PR 69436.  [Arturo Bernal, Yann Ylavic]
