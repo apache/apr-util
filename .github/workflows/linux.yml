@@ -64,6 +64,42 @@ jobs:
             config-output: APU_HAVE_SDBM
             notest-cflags: -Werror
             os: ubuntu-latest
+          - name: ASan, pool-debug
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug
+            # w/o ODBC since DSO unload leaks memory and fails the tests
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no --with-libxml2
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=address -fno-sanitize-recover=address
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libxml2-dev
+            os: ubuntu-latest
+          - name: ASan, pool-debug (arm64)
+            apr-version: 1.7.x
+            apr-config: --enable-pool-debug
+            # w/o ODBC since DSO unload leaks memory and fails the tests
+            config: >-
+              --with-crypto=yes --with-openssl=yes --with-ldap
+              --with-dbm=db5 --with-berkeley-db
+              --with-pgsql --with-sqlite3 --with-odbc=no --with-libxml2
+            config-output: >-
+              APU_HAVE_CRYPTO APU_HAVE_OPENSSL APU_HAVE_SDBM APU_HAVE_DB
+              APU_HAVE_PGSQL APU_HAVE_SQLITE3
+            notest-cflags: >-
+              -fsanitize=address -fno-sanitize-recover=address
+              -fno-omit-frame-pointer -Werror -O2
+            packages: >-
+              libdb5.3-dev libldap-dev libsasl2-dev libssl-dev libpq-dev
+              libsqlite3-dev libxml2-dev
+            os: ubuntu-24.04-arm
           - name: UBSan
             apr-version: 1.7.x
             config: >-
