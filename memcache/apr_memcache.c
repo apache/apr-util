@@ -109,6 +109,13 @@ struct cache_server_query_t {
 
 #define MULT_GET_TIMEOUT 50000
 
+#if APR_HAS_THREADS
+/* The key of the server pool's userdata for the maximum number of
+ * connections, which apr_memcache_server_t has no field for
+ */
+#define MS_MAX_KEY "apr_memcache_server_max"
+#endif
+
 static apr_status_t make_server_dead(apr_memcache_t *mc, apr_memcache_server_t *ms)
 {
 #if APR_HAS_THREADS
@@ -222,22 +229,77 @@ APU_DECLARE(apr_memcache_server_t *) apr_memcache_find_server(apr_memcache_t *mc
     return NULL;
 }
 
+#if !APR_HAS_THREADS
+/* Forward declare mc_conn_construct */
+static apr_status_t
+mc_conn_construct(void **conn_, void *params, apr_pool_t *pool);
+#endif
+
 static apr_status_t ms_find_conn(apr_memcache_server_t *ms, apr_memcache_conn_t **conn) 
 {
     apr_status_t rv;
     apr_bucket_alloc_t *balloc;
     apr_bucket *e;
+#if APR_HAS_THREADS
+    apr_uint32_t i, max = 0;
+    void *data = NULL;
+#endif
+    int atreadeof;
 
 #if APR_HAS_THREADS
-    rv = apr_reslist_acquire(ms->conns, (void **)conn);
+    apr_pool_userdata_get(&data, MS_MAX_KEY, ms->p);
+    if (data) {
+        max = *(apr_uint32_t *)data;
+    }
+
+    /*
+     * In order to avoid an endless loop in case that a freshly connected
+     * socket is immediately closed by the remote side we limit this loop
+     * to the maximum number of connections in the reslist plus 1.
+     */
+    *conn = NULL;
+    for (i = 0; i <= max; i++) {
+        rv = apr_reslist_acquire(ms->conns, (void **)conn);
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+
+        atreadeof = 0;
+        rv = apr_socket_atreadeof((*conn)->sock, &atreadeof);
+        if (rv == APR_SUCCESS && !atreadeof) {
+            break;
+        }
+
+        /* The server may just have been restarted, try another one */
+        rv = apr_reslist_invalidate(ms->conns, *conn);
+        *conn = NULL;
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+    }
+    if (!*conn) {
+        return APR_EGENERAL;
+    }
 #else
     *conn = ms->conn;
+    if (*conn) {
+        atreadeof = 0;
+        rv = apr_socket_atreadeof((*conn)->sock, &atreadeof);
+        if (rv != APR_SUCCESS || atreadeof) {
+            ms->conn = NULL;
+            apr_pool_destroy((*conn)->p);
+            *conn = NULL;
+        }
+    }
+    if (!*conn) {
+        rv = mc_conn_construct((void **)conn, ms, ms->p);
+        if (rv != APR_SUCCESS) {
+            return rv;
+        }
+        ms->conn = *conn;
+    }
     rv = APR_SUCCESS;
 #endif
-
-    if (rv != APR_SUCCESS) {
-        return rv;
-    }
 
     balloc = apr_bucket_alloc_create((*conn)->tp);
     (*conn)->bb = apr_brigade_create((*conn)->tp, balloc);
@@ -254,6 +316,8 @@ static apr_status_t ms_bad_conn(apr_memcache_server_t *ms, apr_memcache_conn_t *
 #if APR_HAS_THREADS
     return apr_reslist_invalidate(ms->conns, conn);
 #else
+    ms->conn = NULL;
+    apr_pool_destroy(conn->p);
     return APR_SUCCESS;
 #endif
 }
@@ -436,6 +500,12 @@ APU_DECLARE(apr_status_t) apr_memcache_server_create(apr_pool_t *p,
     }
 
     apr_reslist_cleanup_order_set(server->conns, APR_RESLIST_CLEANUP_FIRST);
+
+    rv = apr_pool_userdata_set(apr_pmemdup(np, &max, sizeof(max)),
+                               MS_MAX_KEY, NULL, np);
+    if (rv != APR_SUCCESS) {
+        return rv;
+    }
 #else
     rv = mc_conn_construct((void**)&(server->conn), server, np);
     if (rv != APR_SUCCESS) {
@@ -1141,6 +1211,11 @@ apr_status_t mc_version_ping(apr_memcache_server_t *ms)
     }
 
     rv = get_server_line(conn);
+    if (rv != APR_SUCCESS) {
+        ms_bad_conn(ms, conn);
+        return rv;
+    }
+
     ms_release_conn(ms, conn);
     return rv;
 }

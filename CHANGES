@@ -1,6 +1,10 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_memcache: Check that a connection is still open before reusing it,
+     and don't reuse a failed one in builds without threads.
+     [Ruediger Pluem, Yann Ylavic]
+
   *) apr_dbd, apr_dbm, apr_ldap: Fix a crash when initializing again after
      termination.  [Yann Ylavic]
 
