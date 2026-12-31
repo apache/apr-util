@@ -1,6 +1,9 @@
                                                      -*- coding: utf-8 -*-
 Changes with APR-util 1.6.7
 
+  *) apr_redis: Replace the connections closed by the server.
+     [Yann Ylavic]
+
   *) apr_memcache: Check that a connection is still open before reusing it,
      and don't reuse a failed one in builds without threads.
      [Ruediger Pluem, Yann Ylavic]
